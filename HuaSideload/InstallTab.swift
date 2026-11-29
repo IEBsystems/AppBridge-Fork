@@ -189,7 +189,13 @@ struct InstallTab: View {
                     Text(status).font(.footnote).foregroundStyle(link.photoFaceDone ? .green : .secondary)
                 }
                 if let progress = link.watchAppProgress, link.busy != nil {
-                    ProgressView(value: progress)
+                    HStack(spacing: 10) {
+                        ProgressView(value: progress)
+                        Text("%\(Int(progress * 100))")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 40, alignment: .trailing)
+                    }
                 }
             }
         } footer: {
