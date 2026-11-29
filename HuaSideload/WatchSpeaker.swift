@@ -328,7 +328,7 @@ struct WatchSpeakerSection: View {
         Section {
             switch speaker.state {
             case .idle:
-                Button(speaker.buttonTitle?() ?? L("Play the phone's audio on the watch", "Telefonun sesini saate yansıt")) { speaker.ring() }
+                Button(speaker.buttonTitle?() ?? L("Play the phone's audio on the watch", "Telefonun sesini saate yansıt"), systemImage: "speaker.wave.2") { speaker.ring() }
                     .fontWeight(.semibold)
             case .ringing:
                 Label(L("The watch is ringing: answer it on the watch", "Saat çalıyor: saatten aç"), systemImage: "phone.arrow.down.left")
@@ -347,8 +347,8 @@ struct WatchSpeakerSection: View {
         } header: {
             Text(L("Watch speaker", "Saatin hoparlörü"))
         } footer: {
-            Text(speaker.footer?() ?? L("The watch rings like a call. Answer it on the watch, then play something in any app on the iPhone (Spotify, Apple Music, a podcast…): it comes out of the watch speaker at phone-call quality. Hang up on the watch to stop. The watch has to be connected to the iPhone for calls.",
-                                     "Saat arama gibi çalar. Saatten aç, sonra iPhone'da herhangi bir uygulamada (Spotify, Apple Music, podcast…) bir şey çal: saatin hoparlöründen telefon görüşmesi kalitesinde çıkar. Saatten kapatınca biter. Saatin aramalar için iPhone'a bağlı olması gerekir."))
+            Text(speaker.footer?() ?? L("Answer the call on the watch, then play anything on the iPhone.",
+                                     "Saatten aramayı aç, sonra iPhone'da ne çalarsan saatten çıkar."))
         }
     }
 }

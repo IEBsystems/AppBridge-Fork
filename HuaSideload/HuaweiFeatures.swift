@@ -313,3 +313,127 @@ enum PhoneInfo {
         return tlv
     }
 }
+
+// Live heartbeats (HrRriTest in Gadgetbridge, used there for stress calibration). After "open" the watch measures
+// and sends the time between heartbeats (RR interval, ms) with a signal quality value; "close" stops it.
+enum HeartRateStream {
+    static let serviceId: UInt8 = 0x19
+    static let openCloseCommand: UInt8 = 0x01
+    static let dataCommand: UInt8 = 0x05
+    static let open: UInt8 = 3
+    static let close: UInt8 = 4
+
+    struct Beat {
+        let rrMs: Int
+        let quality: Int
+        var bpm: Int? { quality != 0 && rrMs >= 250 && rrMs <= 2500 ? Int((60_000.0 / Double(rrMs)).rounded()) : nil }
+    }
+
+    static func request(_ type: UInt8) -> HuaweiTLV { HuaweiTLV().with(0x01, [type]) }
+
+    // 82 { 83 { 04 = RR (2 bytes), 05 = quality } ... }
+    static func parse(_ tlv: HuaweiTLV) -> [Beat] {
+        guard let container = tlv.value(0x82).flatMap({ try? HuaweiTLV.parse($0) }) else { return [] }
+        return container.items.filter { $0.tag == 0x83 }.compactMap { item in
+            guard let beat = try? HuaweiTLV.parse(item.value), let rr = beat.int(0x04) else { return nil }
+            return Beat(rrMs: rr, quality: beat.int(0x05) ?? 0)
+        }
+    }
+}
+
+// Health data stored on the watch (FitnessData 0x07 in Gadgetbridge): today's totals and per-minute samples with
+// steps, calories, distance, heart rate, SpO2 and resting heart rate.
+enum HealthData {
+    static let serviceId: UInt8 = 0x07
+    static let totalsCommand: UInt8 = 0x03
+    static let sampleCountCommand: UInt8 = 0x0A
+    static let samplesCommand: UInt8 = 0x0B
+
+    struct Totals { var steps = 0, calories = 0, distance = 0 }
+
+    struct Sample {
+        let time: Date
+        var steps: Int?, calories: Int?, distance: Int?
+        var heartRate: Int?, spo2: Int?, restingHeartRate: Int?
+    }
+
+    static let totalsRequest = HuaweiTLV().with(0x01)
+
+    // 81 { 83 { 05 steps, 06 calories, 07 distance } ... }
+    static func totals(_ tlv: HuaweiTLV) -> Totals {
+        var totals = Totals()
+        guard let container = tlv.value(0x81).flatMap({ try? HuaweiTLV.parse($0) }) else { return totals }
+        for item in container.items where item.tag == 0x83 {
+            guard let part = try? HuaweiTLV.parse(item.value) else { continue }
+            totals.steps += part.int(0x05) ?? 0
+            totals.calories += part.int(0x06) ?? 0
+            totals.distance += part.int(0x07) ?? 0
+        }
+        return totals
+    }
+
+    static func countRequest(from start: Date, to end: Date) -> HuaweiTLV {
+        HuaweiTLV().with(0x81)
+            .with(0x03, .bigEndian(UInt32(start.timeIntervalSince1970)))
+            .with(0x04, .bigEndian(UInt32(end.timeIntervalSince1970)))
+    }
+
+    static func count(_ tlv: HuaweiTLV) -> Int {
+        tlv.value(0x81).flatMap { try? HuaweiTLV.parse($0) }?.int(0x02) ?? 0
+    }
+
+    static func samplesRequest(index: Int) -> HuaweiTLV {
+        HuaweiTLV().with(0x81, HuaweiTLV().with(0x02, .bigEndian(UInt16(index))).serialize())
+    }
+
+    // 81 { 02 index, 03 start time, 84 { 05 minute offset, 06 data } ... }
+    static func samples(_ tlv: HuaweiTLV) -> [Sample] {
+        guard let container = tlv.value(0x81).flatMap({ try? HuaweiTLV.parse($0) }), let start = container.int(0x03) else { return [] }
+        return container.items.filter { $0.tag == 0x84 }.compactMap { item in
+            guard let entry = try? HuaweiTLV.parse(item.value), let data = entry.value(0x06) else { return nil }
+            let offset = entry.int(0x05) ?? 0
+            return parse(data, time: Date(timeIntervalSince1970: TimeInterval(start + 60 * offset)))
+        }
+    }
+
+    // Bitmap 1: 0x02 steps, 0x04 calories, 0x08 distance (2 bytes), 0x20 and 0x40 heart rate (1 byte), others 2 bytes;
+    // bit 0x80 means a second bitmap follows: 0x01 SpO2, 0x02 resting heart rate (1 byte each)
+    private static func parse(_ data: [UInt8], time: Date) -> Sample? {
+        guard let bitmap1 = data.first else { return nil }
+        var i = 1
+        var bitmap2: UInt8 = 0
+        if bitmap1 & 0x80 != 0 {
+            guard i < data.count else { return nil }
+            bitmap2 = data[i]; i += 1
+        }
+        var sample = Sample(time: time)
+        var bit: UInt8 = 1
+        while bit < 0x80 {
+            if bitmap1 & bit != 0 {
+                let value: Int
+                if bit == 0x20 || bit == 0x40 {
+                    guard i < data.count else { return nil }
+                    value = Int(data[i]); i += 1
+                } else {
+                    guard i + 1 < data.count else { return nil }
+                    value = Int(data[i]) << 8 | Int(data[i + 1]); i += 2
+                }
+                switch bit {
+                case 0x02: sample.steps = value
+                case 0x04: sample.calories = value
+                case 0x08: sample.distance = value
+                case 0x40: sample.heartRate = value
+                default: break
+                }
+            }
+            bit <<= 1
+        }
+        for bit2 in [UInt8(0x01), 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80] where bitmap2 & bit2 != 0 {
+            guard i < data.count else { break }
+            let value = Int(data[i]); i += 1
+            if bit2 == 0x01 { sample.spo2 = value }
+            if bit2 == 0x02 { sample.restingHeartRate = value }
+        }
+        return sample
+    }
+}

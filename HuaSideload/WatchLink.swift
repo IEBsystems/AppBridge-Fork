@@ -76,6 +76,18 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var watchFaceCompatibility: WatchFaceCompatibility?
     // The watch's watch face screen and engine (0x27/0x01), asked once per connection
     @Published private(set) var watchFaceParams: WatchFaceService.DeviceParams?
+    // Live heart rate (HeartRateStream)
+    @Published private(set) var heartStreaming = false
+    @Published private(set) var heartRate: Int?
+    @Published private(set) var heartBeatCount = 0
+    @Published private(set) var lastRR: Int?
+    private var recentBPM: [Int] = []
+    // Health data read from the watch (HealthData)
+    @Published private(set) var healthTotals: HealthData.Totals?
+    @Published private(set) var healthSamples: [HealthData.Sample] = []
+    @Published private(set) var healthUpdated: Date?
+    @Published private(set) var healthLoading = false
+    @Published private(set) var healthError: String?
     private var faceConfirms: [String: WatchFaceService.ConfirmReport] = [:]
     // The latest WatchfaceConfirm, whatever name the watch used for the face
     private var lastFaceConfirm: WatchFaceService.ConfirmReport?
@@ -128,6 +140,9 @@ final class WatchLink: NSObject, ObservableObject {
             let name = button?.name ?? volume.map { L("volume \($0)", "ses \($0)") } ?? L("unknown button", "bilinmeyen tuş")
             self?.append(.success, L("⌚ Button on the watch: \(name)", "⌚ Saatten tuş: \(name)"))
             self?.musicScreenOwner?.musicButton(button, volume: volume)
+        }
+        session.onHeartBeats = { [weak self] beats in
+            self?.receiveBeats(beats)
         }
         session.onMusicFileInfo = { [weak self] index, fileName in
             guard let self else { return }
@@ -486,11 +501,12 @@ final class WatchLink: NSObject, ObservableObject {
         run(L("Reading…", "Okunuyor…")) { session in try await self.refreshInfo(session) }
     }
 
-    func sendMessage(_ text: String) {
+    func sendMessage(_ text: String, title: String = "") {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         run(L("Sending…", "Gönderiliyor…")) { session in
-            try await session.sendNotification(title: AppInfo.displayName, text: text)
+            try await session.sendNotification(title: title.isEmpty ? AppInfo.displayName : title, text: text)
             self.append(.success, L("Sent to the watch: \"\(text)\"", "Mesaj saate gönderildi: \"\(text)\""))
         }
     }
@@ -1027,6 +1043,54 @@ final class WatchLink: NSObject, ObservableObject {
                          "Kadran ekranı: \(params.resolution) (\(code)), motor \(params.maxVersion)")
             watchInfo.append(line)
             append(.info, line)
+        }
+    }
+
+    // MARK: - Health
+
+    func loadHealth() {
+        guard isPaired, !healthLoading else { return }
+        healthLoading = true
+        healthError = nil
+        Task {
+            do {
+                healthTotals = try await session.healthTotals()
+                let end = Date()
+                healthSamples = try await session.healthSamples(from: end.addingTimeInterval(-24 * 3600), to: end)
+                    .sorted { $0.time < $1.time }
+                healthUpdated = end
+            } catch {
+                healthError = "\(error)"
+                append(.error, L("Health data: \(error)", "Sağlık verisi: \(error)"))
+            }
+            healthLoading = false
+        }
+    }
+
+    // MARK: - Live heart rate
+
+    func setHeartStreaming(_ on: Bool) {
+        guard isPaired || !on else { return }
+        session.setHeartRateStream(on)
+        heartStreaming = on
+        if on {
+            recentBPM = []
+            heartRate = nil
+            lastRR = nil
+            append(.info, L("Live heart rate: asked the watch to start measuring", "Canlı nabız: saatten ölçüme başlamasını istedik"))
+        } else {
+            append(.info, L("Live heart rate stopped", "Canlı nabız durduruldu"))
+        }
+    }
+
+    private func receiveBeats(_ beats: [HeartRateStream.Beat]) {
+        for beat in beats {
+            guard let bpm = beat.bpm else { continue }
+            lastRR = beat.rrMs
+            recentBPM.append(bpm)
+            if recentBPM.count > 5 { recentBPM.removeFirst() }
+            heartRate = recentBPM.reduce(0, +) / recentBPM.count
+            heartBeatCount += 1
         }
     }
 

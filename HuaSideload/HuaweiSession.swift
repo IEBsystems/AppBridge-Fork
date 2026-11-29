@@ -120,6 +120,10 @@ final class HuaweiSession {
     var onMusicScreenOpened: (() -> Void)?
     var onMusicButton: ((MusicControl.Button?, Int?) -> Void)?
 
+    // Live heartbeats while HeartRateStream is open
+    var onHeartBeats: (([HeartRateStream.Beat]) -> Void)?
+    private var loggedHeartPacket = false
+
     private let store = WatchStore()
     private let writeFrame: ([UInt8]) -> Void
     private let maxWriteLength: () -> Int
@@ -228,6 +232,17 @@ final class HuaweiSession {
             log(.info, L("The watch confirmed watch face \(report.fileName) (report type \(report.reportType)); confirmation sent",
                          "Saat \(report.fileName) kadranını onayladı (bildirim türü \(report.reportType)); onay gönderildi"))
             onWatchFaceConfirm?(report)
+            return
+        }
+        if isPaired, packet.serviceId == HeartRateStream.serviceId {
+            if !loggedHeartPacket || packet.commandId != HeartRateStream.dataCommand {
+                loggedHeartPacket = true
+                log(.info, String(format: L("Heart packet from the watch: command 0x%02X ", "Saatten nabız paketi: komut 0x%02X "), packet.commandId)
+                    + (packet.tlv?.description ?? "\(packet.body.count)B"))
+            }
+            if packet.commandId == HeartRateStream.dataCommand, let tlv = packet.tlv {
+                onHeartBeats?(HeartRateStream.parse(tlv))
+            }
             return
         }
         guard isPaired, packet.serviceId == MusicControl.serviceId, let tlv = packet.tlv else {
@@ -864,6 +879,33 @@ final class HuaweiSession {
             result.skipped.append(statusName)
         }
         return result
+    }
+
+    func healthTotals() async throws -> HealthData.Totals {
+        let response = try await request(HealthData.serviceId, HealthData.totalsCommand, HealthData.totalsRequest,
+                                         label: L("Today's activity", "Bugünkü aktivite"))
+        guard let tlv = response.tlv else { throw HuaweiAuthError.unexpected("FitnessTotals TLV") }
+        return HealthData.totals(tlv)
+    }
+
+    // Per-minute samples between the two dates; the watch hands them out in numbered packets
+    func healthSamples(from start: Date, to end: Date) async throws -> [HealthData.Sample] {
+        let countResponse = try await request(HealthData.serviceId, HealthData.sampleCountCommand,
+                                              HealthData.countRequest(from: start, to: end), label: L("Health records", "Sağlık kayıtları"))
+        let count = countResponse.tlv.map(HealthData.count) ?? 0
+        var samples: [HealthData.Sample] = []
+        for index in 0..<count {
+            let response = try await request(HealthData.serviceId, HealthData.samplesCommand, HealthData.samplesRequest(index: index),
+                                             label: "health \(index)", quiet: true)
+            if let tlv = response.tlv { samples += HealthData.samples(tlv) }
+        }
+        log(.info, L("Health records: \(count) packets, \(samples.count) samples", "Sağlık kayıtları: \(count) paket, \(samples.count) örnek"))
+        return samples
+    }
+
+    func setHeartRateStream(_ on: Bool) {
+        loggedHeartPacket = false
+        send(HeartRateStream.serviceId, HeartRateStream.openCloseCommand, HeartRateStream.request(on ? HeartRateStream.open : HeartRateStream.close))
     }
 
     func musicStorage() async throws -> MusicControl.Storage {

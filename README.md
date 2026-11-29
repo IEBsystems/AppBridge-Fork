@@ -51,6 +51,8 @@ implementation. The app UI is available in **English and Turkish** (globe menu, 
 - Pairs with the watch over BLE (HiChain), encrypted connection, automatic reconnect; stays connected in the
   background, even when iOS closes the app (it relaunches the app for the watch)
 - Battery and watch info, notifications to the watch
+- **Health:** live heart rate (every beat, straight from the watch), today's steps/calories/distance, heart rate and
+  blood oxygen over the last 24 hours
 - **Installs custom watch faces** (any `.hwt`, e.g. from Huawei Theme Studio); no debug profile needed, two
   ready-made faces are bundled (section 4.6)
 - **Installs, updates and removes your own watch apps** (signed `.bin` with a debug profile, picked from Files; no
@@ -124,8 +126,9 @@ open HuaSideload.xcodeproj                     # pick your iPhone, Run
 - **Team ID:** Xcode → Settings → Accounts → your account → Team. You can also leave it empty and pick the team in Xcode under *Signing & Capabilities*.
 - **Bundle ID:** something unique, e.g. `com.yourname.huasideload`. Your watch apps send their messages to this ID.
 
-**The app** has four tabs: **Watch** (status, pairing, a notification to the watch), **Install** (watch apps,
-watch faces, music for the watch's player), **Features** (the watch speaker and your own features) and **Log**.
+**The app** has five tabs: **Watch** (status, pairing), **Install** (watch apps, watch faces, music for the watch's
+player), **Health** (live heart rate, activity, heart rate and blood oxygen), **Features** (notifications, the watch
+speaker and your own features) and **Log**.
 
 **Pairing** (the watch must have been set up once with Huawei Health):
 1. Close Huawei Health (swipe it up in the app switcher).

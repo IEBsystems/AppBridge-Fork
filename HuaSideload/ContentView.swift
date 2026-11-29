@@ -7,8 +7,6 @@ struct ContentView: View {
     // Changing the language re-renders the screen; L() reads the same setting
     @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.current.rawValue
     @State private var copied = false
-    @State private var message = ""
-    @FocusState private var messageFocused: Bool
     // Filming mode: only what a video needs (no log controls, no feature sections, no identity buttons).
     // Offered only when a feature asks for it (WatchFeature.offersFilmMode); the plain app never shows it.
     @AppStorage("filmModeV2") private var filmModeOn = false
@@ -22,7 +20,7 @@ struct ContentView: View {
     private var filmModeOffered: Bool { link.features.contains { $0.offersFilmMode } }
     private var filmMode: Bool { filmModeOffered && filmModeOn }
 
-    enum Tab: Hashable { case watch, install, features, log }
+    enum Tab: Hashable { case watch, install, health, features, log }
     @State private var tab: Tab = .watch
 
     var body: some View {
@@ -35,7 +33,6 @@ struct ContentView: View {
                 } else {
                     watchSection
                     if !filmMode { PairingMethodSection(link: link) }
-                    if link.isPaired { notificationSection }
                     if link.hasSavedPairing && !filmMode {
                         Section {
                             Button(L("Forget pairing", "Eşleşmeyi unut"), role: .destructive) { link.forgetPairing() }
@@ -60,8 +57,24 @@ struct ContentView: View {
             .tabItem { Label(L("Install", "Yükle"), systemImage: "square.and.arrow.down") }
             .tag(Tab.install)
 
+            page(L("Health", "Sağlık")) {
+                if link.isPaired {
+                    HealthSections(link: link)
+                } else {
+                    pairFirstSection
+                }
+            }
+            .refreshable { link.loadHealth() }
+            .onChange(of: tab) { _, new in if new == .health && link.healthUpdated == nil { link.loadHealth() } }
+            // Opened before the automatic pairing finished: read as soon as it does
+            .onChange(of: link.isPaired) { _, paired in if paired && tab == .health { link.loadHealth() } }
+            .tabItem { Label(L("Health", "Sağlık"), systemImage: "heart.fill") }
+            .tag(Tab.health)
+
             page(L("Features", "Özellikler")) {
                 if link.isPaired {
+                    NotificationSection(link: link)
+                    if !filmMode { MusicSection(link: link) }
                     WatchSpeakerSection(speaker: link.speaker)
                     // Feature sections (navigation, remote control etc.); never in filming mode
                     if !filmMode {
@@ -271,25 +284,6 @@ struct ContentView: View {
                 Text(L("Close Huawei Health before pairing (swipe it up in the app switcher). The watch may ask for confirmation the first time. A watch set up with Huawei Health may still be tied to that Huawei account: if it reports \"Pairing failed\", turn on \"Send setup after pairing\", enter the account ID (the userId cookie on cloud.huawei.com, see Gadgetbridge's Huawei pairing guide) and pair again.",
                        "Eşleşmeden önce Huawei Health'i kapat (uygulama değiştiriciden yukarı kaydır). İlk eşleşmede saatin ekranında onay çıkabilir. Huawei Health ile kurulan saat o Huawei hesabına bağlı kalabilir: saat \"Eşleşme başarısız\" derse \"Eşleşmeden sonra kurulum gönder\"i aç, hesap ID'sini gir (cloud.huawei.com'daki userId çerezi, Gadgetbridge'in Huawei eşleşme rehberine bak) ve tekrar eşleş."))
             }
-        }
-    }
-
-    private var notificationSection: some View {
-        Section(L("Send a notification to the watch", "Saate bildirim gönder")) {
-            TextField(L("Message", "Mesaj"), text: $message, axis: .vertical)
-                .lineLimit(1...4)
-                .focused($messageFocused)
-                .toolbar {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button(L("Done", "Bitti")) { messageFocused = false }
-                    }
-                }
-            Button(L("Send", "Gönder")) {
-                messageFocused = false
-                link.sendMessage(message)
-            }
-                .disabled(link.busy != nil || message.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 
