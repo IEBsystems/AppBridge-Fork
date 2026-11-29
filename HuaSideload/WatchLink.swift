@@ -398,7 +398,11 @@ final class WatchLink: NSObject, ObservableObject {
                 self.needsWatchMAC = true
                 throw HuaweiSessionError.needsWatchMAC
             } catch {
-                self.pairingStage = .failed(String(String(describing: error).prefix(120)))
+                if case HuaweiAuthError.pairingReplaced = error {
+                    self.pairingStage = .failed(String(describing: error))
+                } else {
+                    self.pairingStage = .failed(String(String(describing: error).prefix(120)))
+                }
                 throw error
             }
             self.isPaired = true

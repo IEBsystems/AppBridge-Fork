@@ -12,6 +12,9 @@ enum HuaweiAuthError: Error, CustomStringConvertible {
     case unexpected(String)
     case watchError(String)
     case tokenMismatch(String)
+    // The watch no longer knows this phone's saved pairing (HiChain groupErrorMsg), usually because it was paired
+    // with Huawei Health again in the meantime
+    case pairingReplaced(String)
 
     var description: String {
         switch self {
@@ -19,6 +22,9 @@ enum HuaweiAuthError: Error, CustomStringConvertible {
         case .unexpected(let s): return L("Unexpected reply: \(s)", "Beklenmeyen cevap: \(s)")
         case .watchError(let s): return L("The watch returned an error: \(s)", "Saat hata döndü: \(s)")
         case .tokenMismatch(let s): return L("Verification failed: \(s)", "Doğrulama tutmadı: \(s)")
+        case .pairingReplaced(let code):
+            return L("The watch no longer accepts this phone's saved pairing (code \(code)). It was most likely paired with Huawei Health again. Watch tab → Forget pairing, then Pair and confirm the PIN on the watch.",
+                     "Saat bu telefondaki kayıtlı eşleşmeyi artık kabul etmiyor (kod \(code)). Büyük ihtimalle saat yeniden Huawei Health'e bağlandı. Saat sekmesi → Eşleşmeyi unut, sonra Eşleş'e bas ve saatte PIN'i onayla.")
         }
     }
 }
@@ -317,6 +323,9 @@ struct HiChainMessage {
 
         guard let raw = tlv.value(0x01) else {
             throw HuaweiAuthError.unexpected("HiChain reply has no JSON (0x01)")
+        }
+        if let object = try? JSONSerialization.jsonObject(with: Data(raw)) as? [String: Any], let code = object["groupErrorMsg"] {
+            throw HuaweiAuthError.pairingReplaced("\(code)")
         }
         let envelope: HiChainJSON.Envelope
         do {
