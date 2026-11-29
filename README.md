@@ -53,6 +53,9 @@ implementation. The app UI is available in **English and Turkish** (globe menu, 
 - Battery and watch info, notifications to the watch
 - **Health:** live heart rate (every beat, straight from the watch), today's steps/calories/distance, heart rate and
   blood oxygen over the last 24 hours
+- **Photo watch face:** any photo from your library on the watch's built-in Gallery face, with a round crop
+  editor, time on top/bottom, steps/heart rate/battery… under it, or the photo alone; no debug profile and no signed
+  `.hwt` needed (section 4.7)
 - **Installs custom watch faces** (any `.hwt`, e.g. from Huawei Theme Studio); no debug profile needed, two
   ready-made faces are bundled (section 4.6)
 - **Installs, updates and removes your own watch apps** (signed `.bin` with a debug profile, picked from Files; no
@@ -126,9 +129,9 @@ open HuaSideload.xcodeproj                     # pick your iPhone, Run
 - **Team ID:** Xcode → Settings → Accounts → your account → Team. You can also leave it empty and pick the team in Xcode under *Signing & Capabilities*.
 - **Bundle ID:** something unique, e.g. `com.yourname.huasideload`. Your watch apps send their messages to this ID.
 
-**The app** has five tabs: **Watch** (status, pairing), **Install** (watch apps, watch faces, music for the watch's
-player), **Health** (live heart rate, activity, heart rate and blood oxygen), **Features** (notifications, the watch
-speaker and your own features) and **Log**.
+**The app** has five tabs: **Watch** (status, pairing), **Install** (photo watch face, watch faces, watch apps),
+**Health** (live heart rate, activity, heart rate and blood oxygen), **Features** (notifications, music for
+the watch's player, the watch speaker and your own features) and **Log**.
 
 **Pairing** (the watch must have been set up once with Huawei Health):
 1. Close Huawei Health (swipe it up in the app switcher).
@@ -201,6 +204,20 @@ The face stays on the watch after you switch back to Huawei Health.
 Both are made for 466×466 round screens (tested on a GT 3 SE).
 
 ---
+
+### 4.7 Photo watch face
+
+**Install → Photo watch face** puts any photo on the watch's own **Gallery** face: pick a photo, drag and pinch it
+into the circle, **Send**. The watch shows "Loading…" for a moment, then the photo. **Face layout** changes the
+photo already on the watch, without sending it again:
+
+- **Show:** the photo with the time, or the photo only.
+- **Layout:** time on top, time at the bottom, or time on top and the value at the bottom.
+- **Shown with the time:** nothing, steps, stand, exercise, heart rate, stress, calories or battery.
+
+No debug profile and no signed `.hwt` are needed: the watch treats it like a photo from Huawei Health. Tested on a
+Watch GT 3 SE; on HarmonyOS 6.1, where `.hwt` faces need Huawei's signature, it may be the way to a custom face.
+Please report how it goes on your watch.
 
 ## 5. Troubleshooting
 

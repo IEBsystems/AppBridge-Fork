@@ -120,6 +120,9 @@ final class HuaweiSession {
     var onMusicScreenOpened: (() -> Void)?
     var onMusicButton: ((MusicControl.Button?, Int?) -> Void)?
 
+    // The watch asks for a file by name and type (0x28/0x01)
+    var onFileRequest: ((String, Int, HuaweiTLV) -> Void)?
+
     // Live heartbeats while HeartRateStream is open
     var onHeartBeats: (([HeartRateStream.Beat]) -> Void)?
     private var loggedHeartPacket = false
@@ -201,6 +204,12 @@ final class HuaweiSession {
 
     // Requests started by the watch (AsynchronousResponse in Gadgetbridge); most are acknowledged with 0x7F = success
     private func handleUnsolicited(_ packet: HuaweiPacket) {
+        // The watch asks the phone to send it a file (HwCommonFileMgr.handleDeviceRequest in Huawei Health)
+        if isPaired, packet.serviceId == FileUpload.serviceId, packet.commandId == 0x01, let tlv = packet.tlv, upload == nil {
+            let name = tlv.value(0x01).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            onFileRequest?(name, tlv.int(0x02) ?? -1, tlv)
+            return
+        }
         if isPaired, packet.serviceId == FileUpload.serviceId, let tlv = packet.tlv {
             handleUpload(packet.commandId, tlv)
             return

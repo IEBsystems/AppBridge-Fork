@@ -76,6 +76,12 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var watchFaceCompatibility: WatchFaceCompatibility?
     // The watch's watch face screen and engine (0x27/0x01), asked once per connection
     @Published private(set) var watchFaceParams: WatchFaceService.DeviceParams?
+    // Photo watch face (PhotoWatchFace): status line and files the watch will ask for
+    @Published private(set) var photoFaceStatus: String?
+    @Published private(set) var photoFaceDone = false
+    private var pendingPhotoFiles: [String: [UInt8]] = [:]
+    @Published private(set) var photoFaceSettings: PhotoWatchFace.Settings?
+
     // Live heart rate (HeartRateStream)
     @Published private(set) var heartStreaming = false
     @Published private(set) var heartRate: Int?
@@ -140,6 +146,9 @@ final class WatchLink: NSObject, ObservableObject {
             let name = button?.name ?? volume.map { L("volume \($0)", "ses \($0)") } ?? L("unknown button", "bilinmeyen tuş")
             self?.append(.success, L("⌚ Button on the watch: \(name)", "⌚ Saatten tuş: \(name)"))
             self?.musicScreenOwner?.musicButton(button, volume: volume)
+        }
+        session.onFileRequest = { [weak self] name, type, request in
+            self?.watchAskedForFile(name, type: type, request: request)
         }
         session.onHeartBeats = { [weak self] beats in
             self?.receiveBeats(beats)
@@ -1047,6 +1056,107 @@ final class WatchLink: NSObject, ObservableObject {
                          "Kadran ekranı: \(params.resolution) (\(code)), motor \(params.maxVersion)")
             watchInfo.append(line)
             append(.info, line)
+        }
+    }
+
+    // MARK: - Photo watch face
+
+    func sendPhotoFace(_ photo: UIImage) {
+        photoFaceDone = false
+        run(L("Photo watch face…", "Fotoğraf kadranı…")) { session in
+            do {
+                self.photoFaceStatus = L("Preparing the photo…", "Fotoğraf hazırlanıyor…")
+                if self.watchFaceParams == nil { self.watchFaceParams = try? await session.watchFaceParams() }
+                let width = self.watchFaceParams?.width ?? 0, height = self.watchFaceParams?.height ?? 0
+                let size = (width > 0 && height > 0) ? (width, height) : (466, 466)
+                let current = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.readCommand,
+                                                           PhotoWatchFace.readRequest(), label: L("Photo watch face settings", "Fotoğraf kadranı ayarları"))
+                var settings = current.map(PhotoWatchFace.parse) ?? PhotoWatchFace.Settings()
+                settings.photo.portrait = 0
+                self.photoFaceSettings = settings
+                let name = PhotoWatchFace.newPhotoName()
+                let data = PhotoWatchFace.encode(PhotoWatchFace.fit(photo, width: size.0, height: size.1))
+                guard !data.isEmpty else { throw HuaweiAuthError.unexpected(L("could not read the photo", "fotoğraf okunamadı")) }
+                self.pendingPhotoFiles = [name: data]
+                self.photoFaceStatus = L("Telling the watch about the new photo…", "Saate yeni fotoğraf bildiriliyor…")
+                let reply = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.saveCommand,
+                                                         PhotoWatchFace.saveRequest(photoName: name, settings: settings, photo: settings.photo),
+                                                         label: L("Photo watch face", "Fotoğraf kadranı"))
+                if let code = reply?.int(0x7F), code != HuaweiPacket.resultSuccess {
+                    throw HuaweiAuthError.watchError(String(format: "0x%X", code))
+                }
+                // The watch now asks for the file itself (watchAskedForFile); wait until it has it
+                self.photoFaceStatus = L("Waiting for the watch to ask for the photo…", "Saatin fotoğrafı istemesi bekleniyor…")
+                let deadline = Date().addingTimeInterval(180)
+                while !self.pendingPhotoFiles.isEmpty && Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(500))
+                }
+                if self.pendingPhotoFiles.isEmpty {
+                    self.photoFaceDone = true
+                    if let tlv = try? await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.readCommand,
+                                                               PhotoWatchFace.readRequest(), label: L("Photo watch face settings", "Fotoğraf kadranı ayarları")) {
+                        self.photoFaceSettings = PhotoWatchFace.parse(tlv)
+                    }
+                    self.photoFaceStatus = L("Done: the photo is on the watch's Gallery face.", "Tamam: fotoğraf saatin Galeri kadranında.")
+                    self.append(.success, L("Photo watch face set", "Fotoğraf kadranı ayarlandı"))
+                } else {
+                    self.pendingPhotoFiles = [:]
+                    throw HuaweiAuthError.unexpected(L("the watch did not ask for the photo", "saat fotoğrafı istemedi"))
+                }
+            } catch {
+                self.photoFaceStatus = L("Failed: \(error)", "Olmadı: \(error)")
+                throw error
+            }
+        }
+    }
+
+    func loadPhotoFaceSettings() {
+        run(L("Reading the photo face…", "Fotoğraf kadranı okunuyor…")) { session in
+            let tlv = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.readCommand,
+                                                   PhotoWatchFace.readRequest(), label: L("Photo watch face settings", "Fotoğraf kadranı ayarları"))
+            self.photoFaceSettings = tlv.map(PhotoWatchFace.parse)
+        }
+    }
+
+    // Changes the layout of the photo already on the watch; no upload
+    func applyPhotoFaceSettings(_ settings: PhotoWatchFace.Settings) {
+        guard let name = settings.photoNames.first else { return }
+        run(L("Saving…", "Kaydediliyor…")) { session in
+            let reply = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.saveCommand,
+                                                     PhotoWatchFace.saveRequest(photoName: name, settings: settings, photo: settings.photo),
+                                                     label: L("Photo watch face", "Fotoğraf kadranı"))
+            if let code = reply?.int(0x7F), code != HuaweiPacket.resultSuccess {
+                throw HuaweiAuthError.watchError(String(format: "0x%X", code))
+            }
+            let tlv = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.readCommand,
+                                                   PhotoWatchFace.readRequest(), label: L("Photo watch face settings", "Fotoğraf kadranı ayarları"))
+            self.photoFaceSettings = tlv.map(PhotoWatchFace.parse)
+            self.append(.success, L("Photo face layout saved", "Fotoğraf kadranı düzeni kaydedildi"))
+        }
+    }
+
+    // 0x28/0x01: the watch asks for a file by name (HwCommonFileMgr.handleDeviceRequest)
+    private func watchAskedForFile(_ name: String, type: Int, request: HuaweiTLV) {
+        guard let data = pendingPhotoFiles[name] else {
+            append(.info, L("The watch asked for \(name), which this app doesn't have", "Saat \(name) dosyasını istedi; uygulamada yok"))
+            var reply = HuaweiTLV().with(0x01, Array(name.utf8)).with(0x02, [UInt8(truncatingIfNeeded: type)])
+            reply = reply.with(0x7F, .bigEndian(UInt32(140006)))
+            session.send(FileUpload.serviceId, 0x01, reply)
+            return
+        }
+        session.send(FileUpload.serviceId, 0x01, PhotoWatchFace.fileRequestReply(name: name, type: UInt8(truncatingIfNeeded: type), request: request))
+        photoFaceStatus = L("Sending the photo…", "Fotoğraf gönderiliyor…")
+        Task {
+            do {
+                try await session.uploadFile(data, name: name, type: PhotoWatchFace.fileType) { [weak self] progress in
+                    self?.watchAppProgress = progress
+                }
+                self.watchAppProgress = nil
+                self.pendingPhotoFiles[name] = nil
+            } catch {
+                self.watchAppProgress = nil
+                self.append(.error, L("Sending the photo failed: \(error)", "Fotoğraf gönderilemedi: \(error)"))
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,8 @@ struct InstallTab: View {
     @AppStorage(WatchFaceUploadMethod.storageKey) private var faceUploadMethod = WatchFaceUploadMethod.bin.rawValue
     @State private var pickingApp = false
     @State private var pickingFace = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var editingPhoto: EditablePhoto?
     @State private var appToRemove: WatchApps.Installed?
     @State private var removingByName = false
     @State private var packageToRemove = ""
@@ -20,9 +23,10 @@ struct InstallTab: View {
 
     var body: some View {
         Group {
+            photoFaceSection
+            facesSection
             appsSection
             installedSection
-            facesSection
         }
     }
 
@@ -141,7 +145,73 @@ struct InstallTab: View {
         }
     }
 
+    // MARK: - Photo watch face
+
+    private var photoFaceSection: some View {
+        Section {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                HStack(spacing: 14) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .background(LinearGradient(colors: [.purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Photo watch face", "Fotoğraftan kadran")).font(.headline).foregroundStyle(.primary)
+                        Text(L("Pick a photo, it goes on the watch face", "Fotoğraf seç, saatin kadranı olsun"))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 4)
+            }
+            .disabled(link.busy != nil)
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        editingPhoto = EditablePhoto(image: image)
+                    }
+                    photoItem = nil
+                }
+            }
+            NavigationLink {
+                PhotoFaceSettingsView(link: link)
+            } label: {
+                Label(L("Face layout", "Kadran düzeni"), systemImage: "slider.horizontal.3")
+            }
+            .disabled(link.busy != nil)
+            if let status = link.photoFaceStatus {
+                HStack(spacing: 10) {
+                    if link.busy != nil && !link.photoFaceDone { ProgressView() }
+                    Text(status).font(.footnote).foregroundStyle(link.photoFaceDone ? .green : .secondary)
+                }
+                if let progress = link.watchAppProgress, link.busy != nil {
+                    ProgressView(value: progress)
+                }
+            }
+        } footer: {
+            if !filmMode {
+                Text(L("Uses the watch's own Gallery face; no debug profile needed. Where the time sits and what shows under it stay as set on the watch.",
+                       "Saatin kendi Galeri kadranını kullanır; geliştirici profili gerekmez. Saatin yeri ve altında ne göründüğü saatteki ayar gibi kalır."))
+            }
+        }
+        .sheet(item: $editingPhoto) { item in
+            PhotoFaceEditor(photo: item.image) { link.sendPhotoFace($0) }
+        }
+    }
+
     // MARK: - Watch faces
+
+    private var compatibleFaces: [URL] {
+        guard let params = link.watchFaceParams else { return [] }
+        return WatchFaceCatalog.all.filter {
+            if case .compatible = WatchFaceCompatibility.evaluate(screenCode: WatchFaceCatalog.screens[$0] ?? "?", device: params) { return true }
+            return false
+        }
+    }
 
     private var faceState: StatusCard.State {
         switch link.watchFaceStage {
@@ -158,13 +228,13 @@ struct InstallTab: View {
                            detail: link.watchFaceCompatibility?.label,
                            progress: isTransferring ? link.watchAppProgress : nil)
             }
-            ForEach(WatchFaceCatalog.all, id: \.self) { url in
-                let compatibility = WatchFaceCompatibility.evaluate(screenCode: WatchFaceCatalog.screens[url] ?? "?", device: link.watchFaceParams)
+            // Only the bundled faces made for this watch's screen
+            ForEach(compatibleFaces, id: \.self) { url in
                 FaceRow(name: url.deletingPathExtension().lastPathComponent,
                         cover: WatchFaceCatalog.cover(url),
                         screen: WatchFaceCatalog.screens[url].flatMap { WatchFaceScreen.resolutions[$0] },
-                        compatibility: link.watchFaceParams == nil ? nil : compatibility,
-                        disabled: link.busy != nil || compatibility.blocksInstall) {
+                        compatibility: nil,
+                        disabled: link.busy != nil) {
                     link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
                 }
             }
@@ -191,8 +261,8 @@ struct InstallTab: View {
             Text(L("Watch faces", "Kadranlar"))
         } footer: {
             if !filmMode {
-                Text(L("Faces made with Huawei Theme Studio (.hwt). The app checks the face's screen against the watch first. After the install, touch and hold the watch face on the watch and pick the new one.",
-                       "Huawei Theme Studio ile yapılan kadranlar (.hwt). Uygulama önce kadranın ekranını saatle karşılaştırır. Kurulumdan sonra saatte kadrana basılı tut ve yenisini seç."))
+                Text(L("After installing a .hwt, touch and hold the watch face on the watch and pick the new one.",
+                       ".hwt kurduktan sonra saatte kadrana basılı tutup yenisini seç."))
             }
         }
         .fileImporter(isPresented: $pickingFace, allowedContentTypes: [.data]) { result in
@@ -204,6 +274,12 @@ struct InstallTab: View {
         if case .transferring = link.watchFaceStage { return true }
         return false
     }
+}
+
+// A picked photo waiting in the crop editor
+struct EditablePhoto: Identifiable {
+    let id = UUID()
+    let image: UIImage
 }
 
 // MARK: - Rows
