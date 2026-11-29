@@ -24,16 +24,8 @@ struct PhotoFaceEditor: View {
                 ZStack {
                     // The parts that will be cut off, faded
                     photoLayer.opacity(0.3)
-                    ZStack {
-                        photoLayer
-                        Text(Date(), style: .time)
-                            .font(.system(size: 44, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .shadow(radius: 3)
-                            .offset(y: -side * 0.22)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(width: side, height: side)
+                    photoLayer
+                        .frame(width: side, height: side)
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 2))
                 }
