@@ -64,6 +64,8 @@ final class WatchLink: NSObject, ObservableObject {
     // Watch apps added from Files (ImportedWatchApps)
     @Published private(set) var importedApps: [BundledWatchApp] = ImportedWatchApps.load()
     @Published private(set) var watchUDID: String?
+    // The watch's app API level (6 on a GT 3 SE); newer watches may check a different UDID than the one above
+    @Published private(set) var watchAPILevel: Int?
     // Identity details (UDID, serial number, MAC) stay hidden on screen and in the log, e.g. while filming
     @Published var revealIdentity = false
     private var secrets: [String] = []
@@ -348,6 +350,7 @@ final class WatchLink: NSObject, ObservableObject {
         isPaired = false
         pairingStage = .none
         detectedPairingMethod = nil
+        watchAPILevel = nil
         watchFacesOnWatch = []
         watchFaceTitles = [:]
         watchFacesLoaded = false
@@ -968,6 +971,31 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
+    // Diagnostics (read-only): newer watches (e.g. GT 7) check the debug profile against a different UDID than the one
+    // in the security negotiation (#10). Ask for every device info field and report anything that looks like a UDID.
+    private func searchInstallerUDID(_ session: HuaweiSession) async {
+        guard let tlv = try? await session.productInfoAllTags() else {
+            append(.info, L("UDID search: the watch did not answer", "UDID araması: saat cevap vermedi"))
+            return
+        }
+        append(.info, L("UDID search, fields the watch sent: ", "UDID araması, saatin gönderdiği alanlar: ")
+               + tlv.items.map { String(format: "%02X:%d", $0.tag, $0.value.count) }.joined(separator: " "))
+        var found = 0
+        for item in tlv.items {
+            let text = String(decoding: item.value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+            let candidates = [text.count == 64 && text.allSatisfy(\.isHexDigit) ? text.uppercased() : nil,
+                              item.value.count == 32 ? item.value.map { String(format: "%02X", $0) }.joined() : nil].compactMap { $0 }
+            for candidate in candidates {
+                found += 1
+                addSecret(candidate)
+                let same = candidate.caseInsensitiveCompare(watchUDID ?? "") == .orderedSame
+                append(.success, String(format: L("UDID candidate in field 0x%02X: ", "0x%02X alanında UDID adayı: "), item.tag) + candidate
+                       + (same ? L(" (same as the Watch tab UDID)", " (Saat sekmesindeki UDID ile aynı)") : L(" (DIFFERENT from the Watch tab UDID)", " (Saat sekmesindeki UDID'den FARKLI)")))
+            }
+        }
+        if found == 0 { append(.info, L("UDID search: no 64-digit UDID in the device info", "UDID araması: saat bilgisinde 64 haneli UDID yok")) }
+    }
+
     private func refreshInfo(_ session: HuaweiSession) async throws {
         let level = try await session.batteryLevel()
         battery = level
@@ -986,7 +1014,9 @@ final class WatchLink: NSObject, ObservableObject {
         }
         if services.contains(WatchApps.serviceId), let platform = try? await session.appPlatform() {
             append(.info, L("App platform: ", "Uygulama platformu: ") + WatchApps.describeParams(platform))
+            watchAPILevel = WatchApps.apiLevel(platform)
         }
+        if UserDefaults.standard.bool(forKey: HuaweiSession.diagnosticsKey) { await searchInstallerUDID(session) }
         report(MusicControl.serviceId, L("Music control", "Müzik kontrolü"))
         report(0x2A, L("App install", "Uygulama kurma"))
         report(0x27, L("Watch faces", "Kadran kurma"))

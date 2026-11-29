@@ -154,6 +154,13 @@ struct ContentView: View {
                 }
                 if !filmMode {
                     Button(L("Copy UDID", "UDID'yi kopyala")) { UIPasteboard.general.string = udid }
+                    if let api = link.watchAPILevel, api > 6 {
+                        Label(L("Newer watches (e.g. GT 7) may check a different UDID when installing. If your app fails with 103 at 10% although the profile has this UDID, get the UDID from DevEco Assistant on an Android phone once (see README › Troubleshooting).",
+                                "Yeni saatler (ör. GT 7) kurulumda farklı bir UDID kontrol edebilir. Profilde bu UDID olduğu halde uygulama %10'da 103 ile düşüyorsa, UDID'yi bir kez Android telefonda DevEco Assistant'tan al (README › Sorun giderme)."),
+                              systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         } header: {

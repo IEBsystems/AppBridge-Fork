@@ -58,7 +58,7 @@ implementation. The app UI is available in **English and Turkish** (globe menu, 
 - Comes with three games to build for your watch: **Dino, Flappy, Snake** ([developer guide](docs/DEVELOPMENT.md#25-ready-made-games-dino-flappy-snake))
 - Uploads **MP3/M4A/AAC/FLAC/WAV/OPUS** to the watch's own music player (to listen without the phone)
 - **JSON messaging** between your watch apps and the phone (Wear Engine P2P)
-- Shows the watch's **UDID** (needed for the debug profile; no Android phone required)
+- Shows the watch's **UDID** (needed for the debug profile; no Android phone required on the GT 3 SE, newer watches may need it once, see Troubleshooting)
 - **Plays the iPhone's audio on the watch speaker**: Spotify, Apple Music, YouTube, podcasts… (section 3.1)
 
 **Doesn't (at least for now, tried; limited by the watch hardware or iOS):**
@@ -77,7 +77,7 @@ implementation. The app UI is available in **English and Turkish** (globe menu, 
 | HUAWEI WATCH GT 3 | – | Custom watch face | iOS 26.6.1 | [#5](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/5) |
 | HUAWEI WATCH GT 4 | 5.0.0.88 | Custom watch face | Needs the account setup (4.6) | [#6](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/6) |
 | HUAWEI Band 11 | 6.0.0.130 | Custom watch face (two bands) | Needs the account setup (4.6) | [#4](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/4) |
-| HUAWEI WATCH FIT 4 / FIT 4 Pro | 6.1.0.117 | Pairing, watch info, file upload. **App install fails** (103 at 10%) | See the HarmonyOS 6.1 note in section 5 | [#7](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/7) |
+| HUAWEI WATCH FIT 4 / FIT 4 Pro | 6.1.0.117 | Pairing, watch info, file upload. App install failed with 103 at 10% | Probably the UDID, see the 103 note in section 5 | [#7](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/7) |
 | HUAWEI WATCH GT 2 Pro | – | Pairing, watch info, P2P messages to a watch app | Uses HiChain Lite pairing (experimental), added by [huydung1232007](https://github.com/huydung1232007/huawei-watch-sideload-ios) | Fork owner's tester |
 | HONOR Band 5 | 1.1.0.162 | Pairing (legacy method, experimental), watch face list | No HiChain; the app asks for the watch's MAC | [#11](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/11) |
 
@@ -213,7 +213,8 @@ Both are made for 466×466 round screens (tested on a GT 3 SE).
 - **Watch speaker: "not connected to the iPhone for calls":** in the iPhone's Bluetooth settings, tap the watch to connect it; calls must ring on the watch.
 - **Questions and bug reports:** [GitHub Issues](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues). Attach the log.
 - **Sharing the log:** **Copy** on the **Log** tab. Identity details stay masked unless **Show identity** is on.
-- **HarmonyOS 6.1 and newer (Watch Fit 4 / Fit 4 Pro, GT 6 Pro, GT 7 on 7.0): watch apps fail with 103 at 10%, watch faces transfer but never show up:** a known open problem, not your certificate or face. Three testers with correctly signed apps and matching UDIDs hit the same app failure ([#7](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/7), [#10](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/10)). For watch faces, 6.1 requires a per-install signature from Huawei's server, which only Huawei Health can get ([Gadgetbridge #6005](https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6005)); whether apps need one too is still open.
+- **Newer watches (HarmonyOS 6 and later, e.g. GT 7, Watch Fit 4): your own app fails with 103 at 10% although the profile has the UDID from the Watch tab:** on these watches the installer may check a **different UDID** than the one HuaSideload reads during pairing. On a GT 7 the profile needed the UDID that DevEco Assistant shows; with it, HuaSideload installed the app from the iPhone ([#10](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/10)). Getting it takes an Android phone once (any brand): sign in to Huawei Health with the same HUAWEI ID, move the watch over (on the watch: Settings › System & updates › Disconnect, then add it in the other phone's Huawei Health), install DevEco Assistant (listed in the Chinese AppGallery) and read the UDID in the watch's device info. Add that UDID to the debug profile in AppGallery Connect and rebuild. With **Pairing diagnostics** on (Log tab), HuaSideload also searches the watch info for a second UDID and logs any it finds.
+- **HarmonyOS 6.1 and newer: watch faces transfer but never show up:** 6.1 requires a per-install signature from Huawei's server for watch faces, which only Huawei Health can get ([Gadgetbridge #6005](https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6005), [#12](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/12)). Not fixable in HuaSideload for now.
 - **Watch face install fails with 0x222E4 (140004):** the watch is full. Delete faces under **Install → Watch faces → Watch faces on the watch**, then try again.
 - **Your own watch apps** (install fails with 103, "Could not reach the phone", live log on a Mac): see the
   [developer guide's troubleshooting](docs/DEVELOPMENT.md#5-troubleshooting-for-developers).

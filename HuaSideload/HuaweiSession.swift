@@ -682,6 +682,14 @@ final class HuaweiSession {
         return ProductInfo.describe(tlv)
     }
 
+    // Diagnostics: asks the watch for every device info tag (read-only) and returns the raw answer
+    func productInfoAllTags() async throws -> HuaweiTLV {
+        let tags = (UInt8(0x01)...UInt8(0x3F)).reduce(HuaweiTLV()) { $0.with($1) }
+        let response = try await request(0x01, ProductInfo.commandId, tags, label: L("Watch info, all fields", "Saat bilgisi, tüm alanlar"), timeout: 8)
+        guard let tlv = response.tlv else { throw HuaweiAuthError.unexpected("ProductInfo TLV") }
+        return tlv
+    }
+
     func appPlatform() async throws -> HuaweiTLV {
         let response = try await request(WatchApps.serviceId, WatchApps.paramsCommand, HuaweiTLV().with(0x81), label: L("App platform", "Uygulama platformu"))
         guard let tlv = response.tlv else { throw HuaweiAuthError.unexpected("AppInfoParams TLV") }

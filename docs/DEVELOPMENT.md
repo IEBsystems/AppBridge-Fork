@@ -169,7 +169,7 @@ watch's whole 103 packet.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Install fails with **103** right after 10% | your watch's UDID is not in the profile / wrong package name / wrong certificate | check 2.1; `tools/check-watch-bin.py` inspects the package |
+| Install fails with **103** right after 10% | your watch's UDID is not in the profile (on newer watches the installer may check a different UDID than the Watch tab shows, see README › Troubleshooting) / wrong package name / wrong certificate | check 2.1; `tools/check-watch-bin.py` inspects the package |
 | Install fails with **103** after 50% | no `icon_small.bin` in the icon folder | add `resources/base/media/icon_small.png` (41×41) |
 | Install fails with **103** after 50% | `version.code` is not higher than the installed version | increase it |
 | Install fails with **103** after 50% | updating an app that was signed with another certificate | remove the installed one first |
@@ -282,7 +282,7 @@ encrypted with AES-GCM.
 - **Watch faces:** only `watchface.bin` from inside the `.hwt` is uploaded, as type 1, with a name and version (like Gadgetbridge).
 - **Notifications:** sent as an app notification (type `0x7F`) with the app's ID (tag `0x11`); the watch shows its built-in icon for apps it knows. After pairing, the app also offers its own icon to the watch's notification icon service (`in.huawei.NotificationAppIcon` over P2P; the watch asks for the sizes it wants, file type 7). Tested on a GT 3 SE: it takes the icons but keeps showing the default icon. Gadgetbridge reports that uploaded notification icons need HarmonyOS 5 or later.
 - **Messaging with watch apps:** Wear Engine P2P (`0x34`). A watch app's identity is `package + "_" + base64(EC public key of the developer certificate)`; `WatchAppCatalog` derives it from the profile inside the `.bin`.
-- **UDID:** the watch sends its UDID on every pairing, in tag `0x05` of the security negotiation reply (`0x01/0x33`).
+- **UDID:** the watch sends its UDID on every pairing, in tag `0x05` of the security negotiation reply (`0x01/0x33`). On the GT 3 SE this is the UDID the installer checks. On a GT 7 (HarmonyOS 7.0) the installer checks a different one, which DevEco Assistant shows ([#10](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/10)); where it comes from is not known yet.
 - **Background:** `CBCentralManager` with a restore identifier (CoreBluetooth state restoration). If iOS terminates the app, it keeps the pending connection and relaunches the app for the watch's events; the app then sets up the channel and pairs again with the saved key.
 - **Watch speaker:** a CallKit *incoming* call (`reportNewIncomingCall`); after it is answered on the watch, `AVAudioSession` `.playAndRecord` with `.allowBluetooth` (HFP) and `.mixWithOthers`, playing silence to keep the route open. Needs `UIBackgroundModes` `voip` (without it CallKit refuses the call) and `audio`. The volume panel on the watch shows up as `outputVolume` changes on the iPhone.
 
