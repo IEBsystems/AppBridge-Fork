@@ -60,6 +60,9 @@ implementation. The app UI is available in **English and Turkish** (globe menu, 
   ready-made faces are bundled (section 4.6)
 - **Installs, updates and removes your own watch apps** (signed `.bin` with a debug profile, picked from Files; no
   rebuild of the iPhone app needed)
+- **HuaSideload folder:** `.bin` apps and `.hwt` faces copied into the app's folder (Finder or Apple Devices on a
+  computer → the iPhone → Files → HuaSideload, or Files → On My iPhone → HuaSideload) show up on the Install tab
+  by themselves ([#13](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/13))
 - Comes with three games to build for your watch: **Dino, Flappy, Snake** ([developer guide](docs/DEVELOPMENT.md#25-ready-made-games-dino-flappy-snake))
 - Uploads **MP3/M4A/AAC/FLAC/WAV/OPUS** to the watch's own music player (to listen without the phone)
 - **JSON messaging** between your watch apps and the phone (Wear Engine P2P)

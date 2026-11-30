@@ -28,6 +28,7 @@ struct InstallTab: View {
             appsSection
             installedSection
         }
+        .onAppear { link.scanDocuments() }
     }
 
     // MARK: - Watch apps ready to install
@@ -240,6 +241,17 @@ struct InstallTab: View {
                         cover: WatchFaceCatalog.cover(url),
                         screen: WatchFaceCatalog.screens[url].flatMap { WatchFaceScreen.resolutions[$0] },
                         compatibility: nil,
+                        disabled: link.busy != nil) {
+                    link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
+                }
+            }
+            ForEach(link.documentFaces, id: \.url) { face in
+                let url = face.url
+                FaceRow(name: url.deletingPathExtension().lastPathComponent,
+                        cover: face.cover,
+                        screen: face.screen.flatMap { WatchFaceScreen.resolutions[$0] },
+                        compatibility: link.watchFaceParams == nil ? nil
+                            : WatchFaceCompatibility.evaluate(screenCode: face.screen ?? "?", device: link.watchFaceParams),
                         disabled: link.busy != nil) {
                     link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
                 }
@@ -569,6 +581,14 @@ extension WatchFaceCatalog {
     })
 
     static func cover(_ url: URL) -> UIImage? { covers[url] }
+
+    // Cover and screen code of any .hwt (faces in the HuaSideload folder)
+    static func details(_ url: URL) -> (cover: UIImage?, screen: String?) {
+        guard let data = try? Data(contentsOf: url) else { return (nil, nil) }
+        let cover = (try? ZipArchive([UInt8](data)))?.file("preview/cover.jpg").flatMap { UIImage(data: Data($0)) }
+        let screen = (try? WatchFacePackage(hwt: data))?.screen
+        return (cover, screen)
+    }
 }
 
 // Launcher icons of watch apps (BundledWatchApp.icon), decoded once per package build

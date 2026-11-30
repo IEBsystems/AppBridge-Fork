@@ -788,6 +788,29 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
+    // Files dropped into the app's Documents folder (Finder/iTunes file sharing or the Files app): .bin apps join the
+    // list, .hwt faces show under Watch faces
+    struct DocumentFace { let url: URL; let cover: UIImage?; let screen: String? }
+    @Published private(set) var documentFaces: [DocumentFace] = []
+
+    func scanDocuments() {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: URL.documentsDirectory, includingPropertiesForKeys: nil)) ?? []
+        var added = 0
+        for url in urls where url.pathExtension.lowercased() == "bin" {
+            if (try? ImportedWatchApps.add(url)) != nil { added += 1 }
+        }
+        if added > 0 {
+            importedApps = ImportedWatchApps.load()
+            append(.info, L("Added \(added) app(s) from the HuaSideload folder", "HuaSideload klasöründen \(added) uygulama eklendi"))
+        }
+        documentFaces = urls.filter { $0.pathExtension.lowercased() == "hwt" }
+            .sorted { $0.lastPathComponent.localizedCompare($1.lastPathComponent) == .orderedAscending }
+            .map { url in
+                let details = WatchFaceCatalog.details(url)
+                return DocumentFace(url: url, cover: details.cover, screen: details.screen)
+            }
+    }
+
     // Takes an imported app off the phone's list (the watch keeps it if it is installed)
     func forgetImportedApp(_ app: BundledWatchApp) {
         ImportedWatchApps.remove(app)
