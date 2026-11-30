@@ -14,6 +14,9 @@ enum PhotoWatchFace {
         var valueType = 0     // what shows under the time (steps, battery…)
         var photoNames: [String] = []
         var photo = PhotoLayout()
+        // 03: 2 = the watch wants its own .bin image, else PNG; 0B: which .bin format (missing on a GT 3 SE)
+        var imageType = 2
+        var imageOption = -1
     }
 
     static func readRequest() -> HuaweiTLV {
@@ -26,6 +29,8 @@ enum PhotoWatchFace {
         settings.position = tlv.int(0x08) ?? 1
         settings.style = tlv.int(0x09) ?? 0
         settings.valueType = tlv.int(0x0A) ?? 0
+        settings.imageType = tlv.int(0x03) ?? 2
+        settings.imageOption = tlv.int(0x0B) ?? -1
         // handleNewBackground: 06 index, 07 name, 0C layout, 0D portrait, 0E time style, 0F time colour, 10 background colour, 29 time size
         if let list = tlv.value(0x84).flatMap({ try? HuaweiTLV.parse($0) }) {
             let photos = list.items.filter { $0.tag == 0x85 }.compactMap { try? HuaweiTLV.parse($0.value) }
@@ -101,6 +106,85 @@ enum PhotoWatchFace {
             image.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
                                   width: drawn.width, height: drawn.height))
         }
+    }
+
+    // WatchFaceBitmapUtil.createBinFile picks the format by the watch's option (0x0B). Huawei Health uses 32-bit when
+    // the option is missing, but a GT 3 SE (no option) only shows the 24-bit one, so that is the default here.
+    static func encode(_ image: UIImage, option: Int) -> [UInt8] {
+        switch option {
+        case 0: return encode32(image)
+        case 2: return encode565(image)
+        default: return encode(image)
+        }
+    }
+
+    static func png(_ image: UIImage) -> [UInt8] {
+        image.pngData().map { [UInt8]($0) } ?? []
+    }
+
+    private static func pixels(_ image: UIImage) -> (w: Int, h: Int, pixels: [UInt32])? {
+        guard let cg = image.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var pixels = [UInt32](repeating: 0, count: w * h)
+        guard let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return (w, h, pixels.map { $0 | 0xFF00_0000 })
+    }
+
+    // Option 0 (and Huawei's default): 45 23 88 88, ARGB as 4 bytes (B, G, R, A); runs of 4+ as 0x23456789, pixel, count
+    static func encode32(_ image: UIImage) -> [UInt8] {
+        guard let (w, h, px) = pixels(image) else { return [] }
+        var out: [UInt8] = [0x45, 0x23, 0x88, 0x88, UInt8(w & 0xFF), UInt8(w >> 8), UInt8(h & 0xFF), UInt8(h >> 8)]
+        func put(_ v: UInt32) { out += [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8(v >> 24)] }
+        var run = 1
+        for i in 0..<px.count {
+            if i == px.count - 1 || px[i] != px[i + 1] {
+                if run >= 4 { put(0x23456789); put(px[i]); put(UInt32(run)) } else { for _ in 0..<run { put(px[i]) } }
+                run = 1
+            } else { run += 1 }
+        }
+        return out
+    }
+
+    // Option 2: 45 23 65 F5, RGB565 (2 bytes, little-endian), written in pairs; runs of 8+ as 0x23456789, pixel, pixel,
+    // count / 2 (WatchFaceBitmapUtil.a(DataOutputStream, int[]) and b(DataOutputStream, int[], int, int))
+    static func encode565(_ image: UIImage) -> [UInt8] {
+        guard let (w, h, px) = pixels(image) else { return [] }
+        var out: [UInt8] = [0x45, 0x23, 0x65, 0xF5, UInt8(w & 0xFF), UInt8(w >> 8), UInt8(h & 0xFF), UInt8(h >> 8)]
+        func put(_ v: UInt32) {
+            let c = (((v >> 19) & 31) << 11) + (((v >> 10) & 63) << 5) + ((v >> 3) & 31)
+            out += [UInt8(c & 0xFF), UInt8((c >> 8) & 0xFF)]
+        }
+        func put32(_ v: UInt32) { out += [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8(v >> 24)] }
+        func write(_ count: Int, _ index: Int) {
+            if count == 1 {
+                put(px[index])
+                put(index < px.count - 1 ? px[index + 1] : 0)
+            } else if count < 8 {
+                for _ in 0..<count { put(px[index]) }
+            } else {
+                put32(0x23456789); put(px[index]); put(px[index]); put32(UInt32(count / 2))
+            }
+        }
+        var i = 0, run = 1
+        while i < px.count {
+            if i == px.count - 1 || px[i] != px[i + 1] {
+                if run == 1 {
+                    write(1, i); i += 1
+                } else if run % 2 != 0 {
+                    write(run - 1, i); i -= 1
+                } else {
+                    write(run, i)
+                }
+                run = 1
+            } else {
+                run += 1
+            }
+            i += 1
+        }
+        return out
     }
 
     // WatchFaceBitmapUtil.createBinFile, option 1: 45 23 88 08, width and height (LE16), then 24-bit pixels (B, G, R);

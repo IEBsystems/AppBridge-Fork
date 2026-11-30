@@ -82,6 +82,8 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var photoFaceStatus: String?
     @Published private(set) var photoFaceDone = false
     private var pendingPhotoFiles: [String: [UInt8]] = [:]
+    private var pendingPhotoPNG: [String: [UInt8]] = [:]
+    private var photoWantsPNG = false
     @Published private(set) var photoFaceSettings: PhotoWatchFace.Settings?
 
     // Live heart rate (HeartRateStream)
@@ -1087,9 +1089,14 @@ final class WatchLink: NSObject, ObservableObject {
                 settings.photo.portrait = 0
                 self.photoFaceSettings = settings
                 let name = PhotoWatchFace.newPhotoName()
-                let data = PhotoWatchFace.encode(PhotoWatchFace.fit(photo, width: size.0, height: size.1))
-                guard !data.isEmpty else { throw HuaweiAuthError.unexpected(L("could not read the photo", "fotoğraf okunamadı")) }
-                self.pendingPhotoFiles = [name: data]
+                let fitted = PhotoWatchFace.fit(photo, width: size.0, height: size.1)
+                let bin = PhotoWatchFace.encode(fitted, option: settings.imageOption)
+                let png = PhotoWatchFace.png(fitted)
+                guard !bin.isEmpty, !png.isEmpty else { throw HuaweiAuthError.unexpected(L("could not read the photo", "fotoğraf okunamadı")) }
+                self.append(.info, "Photo face: image type \(settings.imageType), option \(settings.imageOption), \(size.0)x\(size.1)")
+                self.pendingPhotoFiles = [name: bin]
+                self.pendingPhotoPNG = [name: png]
+                self.photoWantsPNG = settings.imageType != 2
                 self.photoFaceStatus = L("Telling the watch about the new photo…", "Saate yeni fotoğraf bildiriliyor…")
                 let reply = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.saveCommand,
                                                          PhotoWatchFace.saveRequest(photoName: name, settings: settings, photo: settings.photo),
@@ -1149,13 +1156,18 @@ final class WatchLink: NSObject, ObservableObject {
 
     // 0x28/0x01: the watch asks for a file by name (HwCommonFileMgr.handleDeviceRequest)
     private func watchAskedForFile(_ name: String, type: Int, request: HuaweiTLV) {
-        guard let data = pendingPhotoFiles[name] else {
+        guard let bin = pendingPhotoFiles[name] else {
             append(.info, L("The watch asked for \(name), which this app doesn't have", "Saat \(name) dosyasını istedi; uygulamada yok"))
             var reply = HuaweiTLV().with(0x01, Array(name.utf8)).with(0x02, [UInt8(truncatingIfNeeded: type)])
             reply = reply.with(0x7F, .bigEndian(UInt32(140006)))
             session.send(FileUpload.serviceId, 0x01, reply)
             return
         }
+        // HwCommonFileMgr: the PNG goes out when the watch asks for resource type 1 or doesn't use .bin images, else the .bin
+        let resource = request.int(0x05) ?? -1
+        let sendPNG = resource == 1 || photoWantsPNG
+        let data = sendPNG ? (pendingPhotoPNG[name] ?? bin) : bin
+        append(.info, "Photo face: the watch asks for \(name), type \(type), resource \(resource); sending \(sendPNG ? "PNG" : ".bin") (\(data.count) B)")
         session.send(FileUpload.serviceId, 0x01, PhotoWatchFace.fileRequestReply(name: name, type: UInt8(truncatingIfNeeded: type), request: request))
         photoFaceStatus = L("Sending the photo…", "Fotoğraf gönderiliyor…")
         Task {
@@ -1165,6 +1177,7 @@ final class WatchLink: NSObject, ObservableObject {
                 }
                 self.watchAppProgress = nil
                 self.pendingPhotoFiles[name] = nil
+                self.pendingPhotoPNG[name] = nil
             } catch {
                 self.watchAppProgress = nil
                 self.append(.error, L("Sending the photo failed: \(error)", "Fotoğraf gönderilemedi: \(error)"))
