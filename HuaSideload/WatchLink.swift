@@ -790,7 +790,7 @@ final class WatchLink: NSObject, ObservableObject {
 
     // Files dropped into the app's Documents folder (Finder/iTunes file sharing or the Files app): .bin apps join the
     // list, .hwt faces show under Watch faces
-    struct DocumentFace { let url: URL; let cover: UIImage?; let screen: String? }
+    struct DocumentFace { let url: URL; let cover: UIImage?; let screen: String?; let title: String? }
     @Published private(set) var documentFaces: [DocumentFace] = []
 
     func scanDocuments() {
@@ -807,7 +807,7 @@ final class WatchLink: NSObject, ObservableObject {
             .sorted { $0.lastPathComponent.localizedCompare($1.lastPathComponent) == .orderedAscending }
             .map { url in
                 let details = WatchFaceCatalog.details(url)
-                return DocumentFace(url: url, cover: details.cover, screen: details.screen)
+                return DocumentFace(url: url, cover: details.cover, screen: details.screen, title: details.title)
             }
     }
 

@@ -582,12 +582,18 @@ extension WatchFaceCatalog {
 
     static func cover(_ url: URL) -> UIImage? { covers[url] }
 
+    // Same covers keyed by the face's title (description.xml), which is how the watch names it
+    static let coversByTitle: [String: UIImage] = Dictionary(all.compactMap { url -> (String, UIImage)? in
+        guard let cover = covers[url], let data = try? Data(contentsOf: url), let package = try? WatchFacePackage(hwt: data) else { return nil }
+        return (package.title, cover)
+    }, uniquingKeysWith: { first, _ in first })
+
     // Cover and screen code of any .hwt (faces in the HuaSideload folder)
-    static func details(_ url: URL) -> (cover: UIImage?, screen: String?) {
-        guard let data = try? Data(contentsOf: url) else { return (nil, nil) }
+    static func details(_ url: URL) -> (cover: UIImage?, screen: String?, title: String?) {
+        guard let data = try? Data(contentsOf: url) else { return (nil, nil, nil) }
         let cover = (try? ZipArchive([UInt8](data)))?.file("preview/cover.jpg").flatMap { UIImage(data: Data($0)) }
-        let screen = (try? WatchFacePackage(hwt: data))?.screen
-        return (cover, screen)
+        let package = try? WatchFacePackage(hwt: data)
+        return (cover, package?.screen, package?.title)
     }
 }
 

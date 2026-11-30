@@ -52,12 +52,26 @@ struct WatchFacesOnWatchView: View {
         }
     }
 
+    // Cover by watch face title: the bundled faces and those in the HuaSideload folder
+    private var covers: [String: UIImage] {
+        var map = WatchFaceCatalog.coversByTitle
+        for face in link.documentFaces { if let title = face.title, let cover = face.cover { map[title] = cover } }
+        return map
+    }
+
     private func row(_ face: WatchFaceService.Installed) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: face.isCurrent ? "clock.fill" : "clock")
-                .font(.title3)
-                .foregroundStyle(face.isCurrent ? Color.accentColor : .secondary)
-                .frame(width: 28)
+            Group {
+                // Faces installed from this app have their cover on the phone; the watch sends no preview
+                if let cover = covers[link.watchFaceTitle(face)] {
+                    Image(uiImage: cover).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "clock").font(.title2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 52, height: 52)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(face.isCurrent ? Color.accentColor : .clear, lineWidth: 3))
             VStack(alignment: .leading, spacing: 2) {
                 Text(link.watchFaceTitle(face)).lineLimit(1)
                 Text(details(face)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
