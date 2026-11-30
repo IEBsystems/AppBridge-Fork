@@ -201,18 +201,24 @@ enum WatchFaceInstallCheck {
     enum Outcome: Equatable {
         case listed(WatchFaceService.Installed, Match)
         case confirmedOnly(WatchFaceService.ConfirmReport)
+        // The watch confirmed a face that was already there before the upload: ours was not kept (HarmonyOS 6.1
+        // without Huawei's signature, GT 6 Pro in #12)
+        case confirmedOther(WatchFaceService.ConfirmReport)
         case notFound
     }
 
     static func evaluate(uploadName: String, before: [WatchFaceService.Installed]?, after: [WatchFaceService.Installed],
                          confirm: WatchFaceService.ConfirmReport?) -> Outcome {
         if let face = after.first(where: { $0.name == uploadName }) { return .listed(face, .uploadName) }
-        if let confirm, let face = after.first(where: { $0.name == confirm.name }) { return .listed(face, .confirmedName) }
-        if let before {
-            let known = Set(before.map(\.name))
+        let known = Set((before ?? []).map(\.name))
+        if let confirm, !known.contains(confirm.name), let face = after.first(where: { $0.name == confirm.name }) {
+            return .listed(face, .confirmedName)
+        }
+        if before != nil {
             let added = after.filter { !known.contains($0.name) }
             if added.count == 1 { return .listed(added[0], .newEntry) }
         }
+        if let confirm, known.contains(confirm.name) { return .confirmedOther(confirm) }
         if let confirm { return .confirmedOnly(confirm) }
         return .notFound
     }

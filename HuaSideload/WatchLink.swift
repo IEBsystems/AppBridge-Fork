@@ -971,6 +971,10 @@ final class WatchLink: NSObject, ObservableObject {
                 case .confirmedOnly:
                     self.append(.info, L("The watch confirmed the face but did not list it within \(waited) s. Check the watch face list on the watch.",
                                          "Saat kadranı onayladı ama \(waited) sn içinde listelemedi. Saatteki kadran listesine bak."))
+                case .confirmedOther(let other):
+                    self.setFaceStage(.failed(L("the watch confirmed a face that was already on it (\(other.name)) and added no new one. Fine if you reinstalled that face; otherwise, on HarmonyOS 6.1 watch faces need Huawei's signature (the Photo watch face doesn't)",
+                                                "saat zaten yüklü bir kadranı (\(other.name)) onayladı, yeni kadran eklemedi. O kadranı yeniden kurduysan sorun yok; değilse HarmonyOS 6.1'de kadranlar Huawei imzası istiyor (Fotoğraftan kadran istemiyor)")))
+                    self.append(.error, self.watchFaceStage.label)
                 case .notFound:
                     // Where it stopped: the last thing the watch did, for the report
                     let status = session.lastUploadResultStatus.map { L(", status \($0)", ", durum \($0)") } ?? ""
