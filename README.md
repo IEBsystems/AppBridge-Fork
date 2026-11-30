@@ -212,7 +212,7 @@ into the circle, **Send**. The watch shows "Loading…" for a moment, then the p
 photo already on the watch, without sending it again:
 
 - **Show:** the photo with the time, or the photo only.
-- **Layout:** time on top, time at the bottom, or time on top and the value at the bottom.
+- **Layout:** time on top, time at the bottom, or time on top and the value at the bottom; five time styles.
 - **Shown with the time:** nothing, steps, stand, exercise, heart rate, stress, calories or battery.
 
 No debug profile and no signed `.hwt` are needed: the watch treats it like a photo from Huawei Health. Tested on a

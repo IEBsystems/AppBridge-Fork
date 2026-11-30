@@ -45,6 +45,15 @@ struct PhotoFaceSettingsView: View {
                             row(L(en, tr), icon: nil, selected: current.photo.layout == value) { update { $0.photo.layout = value } }
                         }
                     }
+                    Section(L("Time style", "Saat stili")) {
+                        // Face style 1...5 change how the time looks; 0 is refused, 6 and up hide it (photo only)
+                        ForEach(1..<6, id: \.self) { value in
+                            row(L("Style \(value)", "Stil \(value)"), icon: nil, selected: current.style == value) {
+                                visibleStyle = value
+                                update { $0.style = value }
+                            }
+                        }
+                    }
                     Section(L("Shown with the time", "Saatle birlikte")) {
                         ForEach(Self.values, id: \.0) { value, en, tr, icon in
                             row(L(en, tr), icon: icon, selected: current.valueType == value) { update { $0.valueType = value } }
