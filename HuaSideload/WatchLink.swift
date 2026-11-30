@@ -64,6 +64,8 @@ final class WatchLink: NSObject, ObservableObject {
     // Watch apps added from Files (ImportedWatchApps)
     @Published private(set) var importedApps: [BundledWatchApp] = ImportedWatchApps.load()
     @Published private(set) var watchUDID: String?
+    // Newer watches check this one when installing apps (ProductInfo.developerUDID)
+    @Published private(set) var developerUDID: String?
     // The watch's app API level (6 on a GT 3 SE); newer watches may check a different UDID than the one above
     @Published private(set) var watchAPILevel: Int?
     // Identity details (UDID, serial number, MAC) stay hidden on screen and in the log, e.g. while filming
@@ -1032,6 +1034,16 @@ final class WatchLink: NSObject, ObservableObject {
         let info = try await session.productInfo()
         let serialPrefix = ProductInfo.serialPrefix
         for line in info where line.hasPrefix(serialPrefix) { addSecret(String(line.dropFirst(serialPrefix.count))) }
+        if let serial = info.first(where: { $0.hasPrefix(serialPrefix) }).map({ String($0.dropFirst(serialPrefix.count)) }),
+           let mac = session.negotiationMAC {
+            addSecret(mac)
+            let udid = ProductInfo.developerUDID(serial: serial, mac: mac)
+            addSecret(udid)
+            developerUDID = udid
+            let same = udid.caseInsensitiveCompare(watchUDID ?? "") == .orderedSame
+            append(.info, same ? L("Developer UDID: same as the UDID above", "Geliştirici UDID'si: yukarıdaki UDID ile aynı")
+                               : L("Developer UDID calculated; it differs from the UDID above (see Status)", "Geliştirici UDID'si hesaplandı; yukarıdaki UDID'den farklı (Durum bölümünde)"))
+        }
         watchInfo = info
         info.forEach { append(.info, $0) }
 

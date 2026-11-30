@@ -356,6 +356,14 @@ struct HiChainMessage {
 enum ProductInfo {
     static let commandId: UInt8 = 0x07
 
+    // The UDID that DevEco Assistant shows and app installs check on newer watches (HarmonyOS 6.x): Huawei Health
+    // hashes serial number + the MAC from the security negotiation (aahp.n / processOutputDeviceForAssistant).
+    // Found and verified on a Watch Fit 4 by IEBsystems (issue #7).
+    static func developerUDID(serial: String, mac: String) -> String {
+        let data = (serial + mac).replacingOccurrences(of: ":", with: "")
+        return HCrypto.sha256(Array(data.utf8)).map { String(format: "%02X", $0) }.joined()
+    }
+
     static func request() -> HuaweiTLV {
         [0x01, 0x02, 0x07, 0x09, 0x0A, 0x11, 0x12, 0x16, 0x1A, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23]
             .reduce(HuaweiTLV()) { $0.with($1) }

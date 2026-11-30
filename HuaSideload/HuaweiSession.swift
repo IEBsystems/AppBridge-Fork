@@ -54,6 +54,8 @@ final class HuaweiSession {
     private(set) var link: LinkInfo?
     private(set) var isPaired = false
     private(set) var watchUDID: String?
+    // MAC address the watch sends in the security negotiation (tag 0x09); part of the developer UDID on newer watches
+    private(set) var negotiationMAC: String?
     private var sessionKey: [UInt8]?
     private var liteCounter: UInt32?
     // Legacy pairing uses 12 random bytes before the counter in the IV (Gadgetbridge ParamsProvider.getIv)
@@ -425,6 +427,10 @@ final class HuaweiSession {
         if let udid = negotiationTLV.value(0x05), udid.count == 64 {
             watchUDID = String(decoding: udid, as: UTF8.self)
             log(.info, L("Got the watch UDID (see Status)", "Saatin UDID'si alındı (Durum bölümünde)"))
+        }
+        if let mac = negotiationTLV.value(0x09) {
+            let text = String(decoding: mac.filter { $0 != 0 }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            negotiationMAC = text.isEmpty ? nil : text
         }
         let authType = SecurityNegotiation.authType(negotiationTLV)
         log(.info, String(format: L("Pairing type requested by the watch: 0x%X", "Saatin istediği eşleşme türü: 0x%X"), authType))

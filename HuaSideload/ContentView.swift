@@ -167,13 +167,23 @@ struct ContentView: View {
                 }
                 if !filmMode {
                     Button(L("Copy UDID", "UDID'yi kopyala")) { UIPasteboard.general.string = udid }
-                    if let api = link.watchAPILevel, api > 6 {
-                        Label(L("Newer watches (e.g. GT 7) may check a different UDID when installing. If your app fails with 103 at 10% although the profile has this UDID, get the UDID from DevEco Assistant on an Android phone once (see README › Troubleshooting).",
-                                "Yeni saatler (ör. GT 7) kurulumda farklı bir UDID kontrol edebilir. Profilde bu UDID olduğu halde uygulama %10'da 103 ile düşüyorsa, UDID'yi bir kez Android telefonda DevEco Assistant'tan al (README › Sorun giderme)."),
-                              systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                }
+            }
+            if let devUDID = link.developerUDID, devUDID.caseInsensitiveCompare(link.watchUDID ?? "") != .orderedSame,
+               link.isPaired || !filmMode {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("Developer UDID (newer watches)", "Geliştirici UDID'si (yeni saatler)")).font(.caption).foregroundStyle(.secondary)
+                    Text(link.revealIdentity ? devUDID : String(repeating: "•", count: 16))
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                if !filmMode {
+                    Button(L("Copy developer UDID", "Geliştirici UDID'sini kopyala")) { UIPasteboard.general.string = devUDID }
+                    Label(L("HarmonyOS 6 watches (e.g. Watch Fit 4, GT 7) check this one when installing apps. If an install fails with 103 at 10%, put this UDID in the debug profile. Same value DevEco Assistant shows; verified on a Watch Fit 4.",
+                            "HarmonyOS 6 saatler (ör. Watch Fit 4, GT 7) uygulama kurarken bunu kontrol eder. Kurulum %10'da 103 ile düşüyorsa debug profiline bu UDID'yi koy. DevEco Assistant'ın gösterdiği değerle aynı; Watch Fit 4'te doğrulandı."),
+                          systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         } header: {
