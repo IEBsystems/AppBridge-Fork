@@ -37,10 +37,18 @@ enum WatchFaceService {
         var name: String
         var version: String
         var type: Int
+        var expandType: Int = 0     // 0x07: 0 = ordinary, 1 video, 2 photo, 3 kaleidoscope, 4 wear, 5 sticker
 
         var isCurrent: Bool { type & 1 == 1 }
         var isFactory: Bool { (type >> 1) & 1 == 1 }
         var fileName: String { name + "_" + version }
+
+        // Type bits (WristMirror FacePolicy): 0x02 preset, 0x04 can delete, 0x10 video, 0x20 photo, 0x40 trial, 0x80 kaleidoscope
+        // A face the replace method can overwrite: an ordinary, deletable store face. Factory, photo, video, trial and
+        // kaleidoscope faces, and anything with an unknown type bit or a non-ordinary expand type, are not targets.
+        var isReplaceable: Bool {
+            type & ~0xFF == 0 && type & 0x04 != 0 && type & (0x02 | 0x10 | 0x20 | 0x40 | 0x80) == 0 && expandType == 0
+        }
     }
 
     // DeviceWatchInfo: 0x06 = 3 (Gadgetbridge: "overseas non-test")
@@ -52,7 +60,8 @@ enum WatchFaceService {
         guard let outer = tlv.value(0x81), let container = try? HuaweiTLV.parse(outer) else { return [] }
         return container.items.filter { $0.tag == 0x82 }.compactMap { item in
             guard let face = try? HuaweiTLV.parse(item.value) else { return nil }
-            return Installed(name: text(face, 0x03), version: text(face, 0x04), type: face.int(0x05) ?? 0)
+            return Installed(name: text(face, 0x03), version: text(face, 0x04), type: face.int(0x05) ?? 0,
+                             expandType: face.int(0x07) ?? 0)
         }
     }
 
@@ -85,6 +94,27 @@ enum WatchFaceService {
     static let activate: UInt8 = 1
     static let delete: UInt8 = 2
     static let nameCommand: UInt8 = 0x06       // WatchfaceNameInfo
+
+    // Replace method (WristMirror): bump the last decimal field of an existing face's version by one, keeping the ID.
+    // Only this one field carries; nothing is appended. "1.0.0" → "1.0.1", "1.0.9" → "1.0.10".
+    static func nextVersion(_ version: String) -> String? {
+        guard version.range(of: "^[0-9]+(?:\\.[0-9]+){0,3}$", options: .regularExpression) != nil else { return nil }
+        let dot = version.lastIndex(of: ".")
+        let prefix = dot.map { String(version[...$0]) } ?? ""
+        var digits = Array(dot.map { String(version[version.index(after: $0)...]) } ?? version)
+        for i in stride(from: digits.count - 1, through: 0, by: -1) {
+            if digits[i] < "9" { digits[i] = Character(String(digits[i].wholeNumberValue! + 1)); return prefix + String(digits) }
+            digits[i] = "0"
+        }
+        let bumped = prefix + "1" + String(digits)
+        return bumped.count <= 10 ? bumped : nil
+    }
+
+    // WatchfaceOperation.Request to replace an existing face: its ID (name), the new (bumped) version, operation 1.
+    // The watch answers on 0x27/0x03 with a result (0x7F, missing = success) and "need" (0x04): 1 = send the file.
+    static func replaceRequest(name: String, version: String) -> HuaweiTLV {
+        HuaweiTLV().with(0x01, Array(name.utf8)).with(0x02, Array(version.utf8)).with(0x03, [activate])
+    }
 
     // WatchfaceOperation.Request: name, version, operation (1 = make active, 2 = delete)
     static func operation(fileName: String, _ operation: UInt8) -> HuaweiTLV {

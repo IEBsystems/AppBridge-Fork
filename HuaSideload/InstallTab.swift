@@ -18,6 +18,8 @@ struct InstallTab: View {
     @State private var appToRemove: WatchApps.Installed?
     @State private var removingByName = false
     @State private var packageToRemove = ""
+    @AppStorage("HuaSideloadFaceReplaceMode") private var replaceMode = false
+    @State private var faceToReplace: ReplaceTarget?
 
     private static let developerGuide = URL(string: "https://github.com/burak4arslan/huawei-watch-sideload-ios/blob/main/docs/DEVELOPMENT.md#3-things-to-know-when-writing-watch-apps")!
 
@@ -235,14 +237,19 @@ struct InstallTab: View {
                            detail: link.watchFaceCompatibility?.label,
                            progress: isTransferring ? link.watchAppProgress : nil)
             }
+            if !filmMode {
+                InstallModeCards(replaceMode: $replaceMode, disabled: link.busy != nil)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            }
             // Only the bundled faces made for this watch's screen
             ForEach(compatibleFaces, id: \.self) { url in
                 FaceRow(name: url.deletingPathExtension().lastPathComponent,
                         cover: WatchFaceCatalog.cover(url),
                         screen: WatchFaceCatalog.screens[url].flatMap { WatchFaceScreen.resolutions[$0] },
                         compatibility: nil,
+                        actionTitle: faceActionTitle,
                         disabled: link.busy != nil) {
-                    link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
+                    installFace(url, cover: WatchFaceCatalog.cover(url))
                 }
             }
             ForEach(link.documentFaces, id: \.url) { face in
@@ -252,8 +259,9 @@ struct InstallTab: View {
                         screen: face.screen.flatMap { WatchFaceScreen.resolutions[$0] },
                         compatibility: link.watchFaceParams == nil ? nil
                             : WatchFaceCompatibility.evaluate(screenCode: face.screen ?? "?", device: link.watchFaceParams),
+                        actionTitle: faceActionTitle,
                         disabled: link.busy != nil) {
-                    link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
+                    installFace(url, cover: face.cover)
                 }
             }
             if !filmMode {
@@ -279,12 +287,33 @@ struct InstallTab: View {
             Text(L("Watch faces", "Kadranlar"))
         } footer: {
             if !filmMode {
-                Text(L("After installing a .hwt, touch and hold the watch face on the watch and pick the new one.",
-                       ".hwt kurduktan sonra saatte kadrana basılı tutup yenisini seç."))
+                Text(replaceMode
+                     ? L("Replace method by Escosis/WristMirror.", "Yerine yazma yöntemi: Escosis/WristMirror.")
+                     : L("After installing a .hwt, touch and hold the watch face on the watch and pick the new one.",
+                         ".hwt kurduktan sonra saatte kadrana basılı tutup yenisini seç."))
             }
         }
         .fileImporter(isPresented: $pickingFace, allowedContentTypes: [.data]) { result in
-            if case .success(let url) = result { link.installWatchFace(url) }
+            if case .success(let url) = result { installFace(url, cover: nil) }
+        }
+        .sheet(item: $faceToReplace) { target in
+            ReplaceTargetPicker(link: link, faceTitle: target.title, faceCover: target.cover) { chosen in
+                faceToReplace = nil
+                link.installWatchFace(target.url, title: target.title, replacing: chosen)
+            } onCancel: { faceToReplace = nil }
+        }
+    }
+
+    // Install, or in replace mode open the picker to choose which face on the watch to overwrite
+    private var faceActionTitle: String { replaceMode ? L("Replace…", "Yerine yaz…") : L("Install", "Kur") }
+
+    private func installFace(_ url: URL, cover: UIImage?) {
+        let title = url.deletingPathExtension().lastPathComponent
+        if replaceMode {
+            link.loadWatchFacesOnWatch()
+            faceToReplace = ReplaceTarget(url: url, title: title, cover: cover)
+        } else {
+            link.installWatchFace(url, title: title)
         }
     }
 
@@ -404,6 +433,7 @@ private struct FaceRow: View {
     let cover: UIImage?
     let screen: String?
     let compatibility: WatchFaceCompatibility?
+    var actionTitle = L("Install", "Kur")
     let disabled: Bool
     let install: () -> Void
 
@@ -435,7 +465,7 @@ private struct FaceRow: View {
                 Text(caption.text).font(.caption).foregroundStyle(caption.color)
             }
             Spacer(minLength: 8)
-            Button(L("Install", "Kur"), action: install)
+            Button(actionTitle, action: install)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
@@ -627,5 +657,166 @@ enum WatchAppIcons {
                                     bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.first.rawValue),
                                     provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         return UIImage(cgImage: cgImage)
+    }
+}
+
+// A watch face chosen for the replace method, waiting for the target face on the watch to overwrite
+struct ReplaceTarget: Identifiable {
+    let url: URL
+    let title: String
+    let cover: UIImage?
+    var id: URL { url }
+}
+
+// How a tapped face goes to the watch: added as a new face, or written over a store face already on it (6.1 watches)
+private struct InstallModeCards: View {
+    @Binding var replaceMode: Bool
+    let disabled: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                card(selected: !replaceMode, icon: "plus.circle.fill", color: .blue,
+                     title: L("Add as new", "Yeni kadran"),
+                     subtitle: L("Most watches", "Çoğu saat")) { replaceMode = false }
+                card(selected: replaceMode, icon: "arrow.triangle.2.circlepath.circle.fill", color: .orange,
+                     title: L("Write over one", "Yerine yaz"),
+                     subtitle: L("HarmonyOS 6.1 and newer", "HarmonyOS 6.1 ve yenisi")) { replaceMode = true }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text(replaceMode
+                 ? L("New watches refuse unsigned faces. This writes the face you pick over a store face already on the watch. That face is replaced; you can download it again from Huawei Health.",
+                     "Yeni saatler imzasız kadranı kabul etmiyor. Bu yol, seçtiğin kadranı saatte zaten olan bir mağaza kadranının üstüne yazar. O kadran gider; Huawei Health'ten tekrar indirebilirsin.")
+                 : L("The face is added next to the ones on the watch. If the watch says it's installed but it never appears, try \"Write over one\".",
+                     "Kadran saattekilerin yanına eklenir. Saat kurdu deyip kadran hiç görünmüyorsa \"Yerine yaz\"ı dene."))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(.easeInOut(duration: 0.2), value: replaceMode)
+        }
+        .disabled(disabled)
+    }
+
+    private func card(selected: Bool, icon: String, color: Color, title: String, subtitle: String,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: { withAnimation(.spring(duration: 0.3)) { action() } }) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: icon).font(.title2).foregroundStyle(selected ? color : .secondary)
+                    Spacer()
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? color : Color(.tertiaryLabel))
+                }
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(selected ? color.opacity(0.12) : Color(.secondarySystemFill)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(selected ? color : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+// Pick which store face on the watch to overwrite with the replace method (6.1 watches)
+private struct ReplaceTargetPicker: View {
+    @ObservedObject var link: WatchLink
+    let faceTitle: String
+    let faceCover: UIImage?
+    let onPick: (WatchFaceService.Installed) -> Void
+    let onCancel: () -> Void
+
+    private var targets: [WatchFaceService.Installed] {
+        link.watchFacesOnWatch.filter(\.isReplaceable)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    // The new face going over a face on the watch
+                    HStack(spacing: 14) {
+                        Spacer()
+                        VStack(spacing: 6) {
+                            faceImage(faceCover, symbol: "applewatch.watchface")
+                            Text(faceTitle).font(.caption.weight(.semibold)).lineLimit(1)
+                        }
+                        Image(systemName: "arrow.right").font(.title2.weight(.semibold)).foregroundStyle(.orange)
+                        VStack(spacing: 6) {
+                            faceImage(nil, symbol: "questionmark")
+                            Text(L("Face to replace", "Yerine yazılacak")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+                }
+                Section {
+                    if !link.watchFacesLoaded {
+                        HStack { ProgressView(); Text(L("Reading the watch faces…", "Kadranlar okunuyor…")).foregroundStyle(.secondary) }
+                    } else if targets.isEmpty {
+                        Label {
+                            Text(L("No face on the watch can be written over. Download a free face in Huawei Health first, then come back.",
+                                   "Saatte üstüne yazılabilecek kadran yok. Önce Huawei Health'ten ücretsiz bir kadran indir, sonra geri gel."))
+                        } icon: {
+                            Image(systemName: "arrow.down.circle").foregroundStyle(.orange)
+                        }
+                    } else {
+                        ForEach(targets, id: \.name) { face in
+                            Button { onPick(face) } label: {
+                                HStack(spacing: 12) {
+                                    faceImage(nil, symbol: "clock", size: 40)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(link.watchFaceTitle(face)).foregroundStyle(.primary).lineLimit(1)
+                                        Text(face.isCurrent ? L("In use now", "Şu an kullanılıyor") : L("Version \(face.version)", "Sürüm \(face.version)"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(L("Write over", "Üstüne yaz")).font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(Capsule().fill(Color.orange.opacity(0.15)))
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text(L("Faces on the watch", "Saatteki kadranlar"))
+                } footer: {
+                    Text(L("Only store faces you downloaded are listed; built-in, photo and video faces can't be written over. The one you pick is replaced.",
+                           "Sadece indirdiğin mağaza kadranları listelenir; yerleşik, fotoğraf ve video kadranlarının üstüne yazılamaz. Seçtiğin kadran değişir."))
+                }
+            }
+            .navigationTitle(L("Write over a face", "Yerine yaz"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel", "Vazgeç")) { onCancel() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { link.loadWatchFacesOnWatch() } label: { Image(systemName: "arrow.clockwise") }
+                        .disabled(link.busy != nil)
+                }
+            }
+        }
+    }
+
+    private func faceImage(_ image: UIImage?, symbol: String, size: CGFloat = 64) -> some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: symbol).font(.system(size: size * 0.4)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.secondarySystemFill))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(.quaternary, lineWidth: 1))
     }
 }

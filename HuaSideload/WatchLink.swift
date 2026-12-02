@@ -894,7 +894,7 @@ final class WatchLink: NSObject, ObservableObject {
 
     // Uploads a watch face package (.hwt from Huawei Theme Studio), then follows it until the watch lists it
     // (WatchFaceService). Stages: checked → transferred → confirmed by the watch → installed (listed) → active.
-    func installWatchFace(_ url: URL, title displayTitle: String? = nil) {
+    func installWatchFace(_ url: URL, title displayTitle: String? = nil, replacing target: WatchFaceService.Installed? = nil) {
         guard busy == nil else { return }
         watchAppProgress = nil
         setFaceStage(.validating)
@@ -922,14 +922,44 @@ final class WatchLink: NSObject, ObservableObject {
                 let before = try? await session.installedWatchFaces()
                 self.append(.info, L("Watch faces before the upload: ", "Yüklemeden önceki kadranlar: ") + WatchFaceInstallCheck.describe(before))
 
-                // A random numeric name with a version suffix (Gadgetbridge: always 1.0.0); what is sent and the
-                // version depend on the chosen upload method
+                // Replace method (WristMirror): overwrite an existing face. Bump its version, ask the watch to accept
+                // the new version (0x27/0x03), and only upload when it answers need=1. Always the watchface.bin.
+                // Otherwise the normal path: a random numeric name with a version suffix and the chosen upload method.
+                let name: String
+                let payload: [UInt8]
+                if let target {
+                    guard let newVersion = WatchFaceService.nextVersion(target.version) else {
+                        self.setFaceStage(.failed(L("the face on the watch has no numeric version to bump (\(target.version))",
+                                                    "saatteki kadranın artırılacak sayısal bir sürümü yok (\(target.version))")))
+                        self.append(.error, self.watchFaceStage.label)
+                        return
+                    }
+                    name = target.name + "_" + newVersion
+                    payload = face.bin
+                    self.append(.info, L("Replace method: overwriting \(self.watchFaceTitle(target)) (\(target.name) \(target.version) → \(newVersion)), \(payload.count) bytes",
+                                         "Değiştirme yöntemi: \(self.watchFaceTitle(target)) üstüne yazılıyor (\(target.name) \(target.version) → \(newVersion)), \(payload.count) bayt"))
+                    let (error, need) = try await session.beginFaceReplacement(name: target.name, version: newVersion)
+                    self.append(.info, L("Watch replace answer: result \(error.map(String.init) ?? "none"), need \(need.map(String.init) ?? "none")",
+                                         "Saatin değiştirme cevabı: sonuç \(error.map(String.init) ?? "yok"), need \(need.map(String.init) ?? "yok")"))
+                    if let error, error != HuaweiPacket.resultSuccess {
+                        self.setFaceStage(.failed(String(format: L("the watch refused the replacement (0x%X)", "saat değiştirmeyi reddetti (0x%X)"), error)))
+                        self.append(.error, self.watchFaceStage.label)
+                        return
+                    }
+                    guard need == 1 else {
+                        self.setFaceStage(.failed(L("the watch did not ask for the file (need=\(need.map(String.init) ?? "none")); this firmware may not allow the replace method",
+                                                    "saat dosyayı istemedi (need=\(need.map(String.init) ?? "yok")); bu yazılım değiştirme yöntemine izin vermiyor olabilir")))
+                        self.append(.error, self.watchFaceStage.label)
+                        return
+                    }
+                } else {
                 let method = WatchFaceUploadMethod.current
-                let name = method.uploadName(number: Int.random(in: 0..<1_000_000_000), faceVersion: face.version)
-                let payload = method.payload(bin: face.bin, package: face.package)
+                name = method.uploadName(number: Int.random(in: 0..<1_000_000_000), faceVersion: face.version)
+                payload = method.payload(bin: face.bin, package: face.package)
                 let engine = self.watchFaceParams.map { L(", watch engine \($0.maxVersion.isEmpty ? "?" : $0.maxVersion)", ", saat motoru \($0.maxVersion.isEmpty ? "?" : $0.maxVersion)") } ?? ""
                 self.append(.info, L("Upload method \(method.label): \(payload.count) bytes as \(name) (face version \(face.version)\(engine), watchface.bin \(face.binWasZipped ? "inside a zip" : "is the file itself"))",
                                      "Yükleme yöntemi \(method.label): \(payload.count) bayt, ad \(name) (kadran sürümü \(face.version)\(engine), watchface.bin \(face.binWasZipped ? "zip içinde" : "dosyanın kendisi"))"))
+                }
                 let faceName = WatchFaceService.split(name).name
                 self.faceConfirms[faceName] = nil
                 self.lastFaceConfirm = nil

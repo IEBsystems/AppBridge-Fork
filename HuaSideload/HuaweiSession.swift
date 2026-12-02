@@ -801,6 +801,15 @@ final class HuaweiSession {
         return response.resultCode
     }
 
+    // Replace method: ask the watch to accept a new version of an existing face (0x27/0x03, op 1). Returns the watch's
+    // result code (0x7F, nil = none sent, treated as success) and "need" (0x04): 1 = it wants the file next.
+    func beginFaceReplacement(name: String, version: String) async throws -> (error: Int?, need: Int?) {
+        let response = try await request(WatchFaceService.serviceId, WatchFaceService.operationCommand,
+                                         WatchFaceService.replaceRequest(name: name, version: version),
+                                         label: L("Replace an existing watch face", "Var olan kadranı değiştir"), timeout: 10)
+        return (response.resultCode, response.tlv?.int(0x04))
+    }
+
     // Display names of the installed faces; empty when the watch doesn't answer
     func watchFaceNames(_ faces: [WatchFaceService.Installed]) async -> [String: String] {
         guard !faces.isEmpty,
