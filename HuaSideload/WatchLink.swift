@@ -1009,6 +1009,7 @@ final class WatchLink: NSObject, ObservableObject {
                 let waited = Int(Date().timeIntervalSince(started))
                 self.append(.info, L("Watch faces after the upload: ", "Yüklemeden sonraki kadranlar: ") + WatchFaceInstallCheck.describe(after)
                             + L(" (\(listChecks) checks in \(waited) s)", " (\(waited) sn içinde \(listChecks) kontrol)"))
+                if !after.isEmpty { self.watchFacesOnWatch = after }
                 if let confirm, confirm.name != faceName {
                     self.append(.info, L("The watch confirmed the face as \(confirm.fileName), not \(name)", "Saat kadranı \(name) değil \(confirm.fileName) olarak onayladı"))
                 }
