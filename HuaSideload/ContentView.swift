@@ -13,7 +13,6 @@ struct ContentView: View {
     @AppStorage(HuaweiSession.diagnosticsKey) private var pairingDiagnostics = false
     // Kept in the Keychain (CredentialStore), not in UserDefaults
     @State private var huaweiAccountId = CredentialStore.shared.string(CredentialStore.huaweiAccountKey) ?? ""
-    @State private var signingInForAccount = false
     @AppStorage(WatchLink.pairingSetupKey) private var sendsPairingSetup = false
     @State private var confirmingFirstPairing = false
     @AppStorage(PairingMethod.watchMACKey) private var watchMAC = ""
@@ -30,10 +29,10 @@ struct ContentView: View {
                 statusSection
                 if link.connectedName == nil && !link.isConnecting {
                     devicesSection
-                    if !filmMode { PairingMethodSection(link: link) }
+                    if !filmMode { PairingMethodSection(link: link); accountSection }
                 } else {
                     watchSection
-                    if !filmMode { PairingMethodSection(link: link) }
+                    if !filmMode { PairingMethodSection(link: link); accountSection }
                     if link.hasSavedPairing && !filmMode {
                         Section {
                             Button(L("Forget pairing", "Eşleşmeyi unut"), role: .destructive) { link.forgetPairing() }
@@ -222,6 +221,31 @@ struct ContentView: View {
         }
     }
 
+    // Huawei account and setup: set before pairing, always visible (not only mid-pairing, where it was easy to hit
+    // Pair by accident; a wrong account ID makes a Huawei Health watch offer a factory reset)
+    private var accountSection: some View {
+        Section {
+            Toggle(L("Send setup after pairing (newer watches)", "Eşleşmeden sonra kurulum gönder (yeni saatler)"), isOn: $sendsPairingSetup)
+            if sendsPairingSetup {
+                Label(L("For a watch set up without Huawei Health (new or factory-reset: this sets it up, tested on a GT 3 SE) and for watches that report \"Pairing failed\" without it (e.g. Watch Fit 4 Pro). It tells the watch which Huawei account it belongs to: on a watch set up with Huawei Health, an empty or wrong account ID makes the watch say \"phone and watch accounts don't match\" and offer a factory reset. Never tap Reset on the watch; close the app and turn this off.",
+                        "Huawei Health olmadan kurulan saat için (yeni ya da sıfırlanmış: saati bununla kurar, GT 3 SE'de denendi) ve bu olmadan \"Eşleşme başarısız\" diyen saatler için (ör. Watch Fit 4 Pro). Saate hangi Huawei hesabına ait olduğunu söyler: Huawei Health ile kurulmuş saatte boş ya da yanlış hesap ID'si saate \"telefon ve saat hesapları eşleşmiyor\" dedirtir ve fabrika ayarlarına sıfırlamayı önerir. Saatte asla Sıfırla'ya basma; uygulamayı kapat ve bunu kapat."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            SecureField(L("Huawei account ID (empty: no account)", "Huawei hesap ID'si (boş: hesap yok)"), text: $huaweiAccountId)
+                .keyboardType(.numberPad)
+                .onChange(of: huaweiAccountId) { _, value in
+                    CredentialStore.shared.set(value.trimmingCharacters(in: .whitespacesAndNewlines), for: CredentialStore.huaweiAccountKey)
+                }
+        } header: {
+            Text(L("Huawei account (newer watches)", "Huawei hesabı (yeni saatler)"))
+        } footer: {
+            Text(L("The account ID is only sent when \"Send setup\" is on. Leave that off unless pairing fails without it, and set both before you tap Pair.",
+                   "Hesap ID'si sadece \"kurulum gönder\" açıkken gönderilir. Eşleşme onsuz başarısız olmadıkça kapalı bırak; ikisini de Eşleş'e basmadan önce ayarla."))
+        }
+    }
+
     private var watchSection: some View {
         Section {
             if let busy = link.busy {
@@ -265,34 +289,6 @@ struct ContentView: View {
                          : L("This creates HuaSideload's own pairing on the watch (you confirm it on the watch).",
                              "Bu, saatte HuaSideload'un kendi eşleşmesini oluşturur (saatte onaylarsın)."))
                 }
-                if !filmMode {
-                    Toggle(L("Send setup after pairing (newer watches)", "Eşleşmeden sonra kurulum gönder (yeni saatler)"), isOn: $sendsPairingSetup)
-                    if sendsPairingSetup {
-                        Label(L("For a watch set up without Huawei Health (new or factory-reset: this sets it up, tested on a GT 3 SE) and for watches that report \"Pairing failed\" without it (e.g. Watch Fit 4 Pro). It tells the watch which Huawei account it belongs to: on a watch set up with Huawei Health, an empty or wrong account ID makes the watch say \"phone and watch accounts don't match\" and offer a factory reset. Never tap Reset on the watch; close the app and turn this off.",
-                                "Huawei Health olmadan kurulan saat için (yeni ya da sıfırlanmış: saati bununla kurar, GT 3 SE'de denendi) ve bu olmadan \"Eşleşme başarısız\" diyen saatler için (ör. Watch Fit 4 Pro). Saate hangi Huawei hesabına ait olduğunu söyler: Huawei Health ile kurulmuş saatte boş ya da yanlış hesap ID'si saate \"telefon ve saat hesapları eşleşmiyor\" dedirtir ve fabrika ayarlarına sıfırlamayı önerir. Saatte asla Sıfırla'ya basma; uygulamayı kapat ve bunu kapat."),
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                        SecureField(L("Huawei account ID (empty: no account)", "Huawei hesap ID'si (boş: hesap yok)"), text: $huaweiAccountId)
-                            .keyboardType(.numberPad)
-                            .onChange(of: huaweiAccountId) { _, value in
-                                CredentialStore.shared.set(value.trimmingCharacters(in: .whitespacesAndNewlines), for: CredentialStore.huaweiAccountKey)
-                            }
-                        Button {
-                            signingInForAccount = true
-                        } label: {
-                            Label(huaweiAccountId.isEmpty ? L("Get it by signing in to Huawei…", "Huawei'ye giriş yapıp al…")
-                                                          : L("Account ID saved · get it again…", "Hesap ID'si kayıtlı · yeniden al…"),
-                                  systemImage: "person.badge.key")
-                        }
-                        .sheet(isPresented: $signingInForAccount) {
-                            AccountIDLoginView { id in
-                                huaweiAccountId = id
-                                signingInForAccount = false
-                            } onCancel: { signingInForAccount = false }
-                        }
-                    }
-                }
             } else if !filmMode {
                 Button(L("Refresh battery and watch info", "Pil ve saat bilgisini yenile")) { link.refresh() }
                     .disabled(link.busy != nil)
@@ -305,8 +301,8 @@ struct ContentView: View {
                 Text(L("To go back to Huawei Health: tap Disconnect, then open Huawei Health. Disconnecting keeps the watch's data, its Huawei Health pairing and HuaSideload's saved key; it is not Forget pairing and not a reset.",
                        "Huawei Health'e dönmek için: Bağlantıyı kes'e dokun, sonra Huawei Health'i aç. Bağlantıyı kesmek saatin verilerini, Huawei Health eşleşmesini ve HuaSideload'un kayıtlı anahtarını korur; eşleşmeyi unutmak ya da sıfırlamak değildir."))
             } else if !link.isPaired && !link.hasSavedPairing && !filmMode {
-                Text(L("Close Huawei Health before pairing (swipe it up in the app switcher). The watch may ask for confirmation the first time. A watch set up with Huawei Health may still be tied to that Huawei account: if it reports \"Pairing failed\", turn on \"Send setup after pairing\", tap \"Get it by signing in to Huawei\" (or type the account ID) and pair again.",
-                       "Eşleşmeden önce Huawei Health'i kapat (uygulama değiştiriciden yukarı kaydır). İlk eşleşmede saatin ekranında onay çıkabilir. Huawei Health ile kurulan saat o Huawei hesabına bağlı kalabilir: saat \"Eşleşme başarısız\" derse \"Eşleşmeden sonra kurulum gönder\"i aç, \"Huawei'ye giriş yapıp al\"a dokun (ya da hesap ID'sini yaz) ve tekrar eşleş."))
+                Text(L("Close Huawei Health before pairing (swipe it up in the app switcher). The watch may ask for confirmation the first time. A watch set up with Huawei Health may still be tied to that Huawei account: if it reports \"Pairing failed\", turn on \"Send setup after pairing\", enter the account ID (the userId cookie on cloud.huawei.com, see Gadgetbridge's Huawei pairing guide) and pair again.",
+                       "Eşleşmeden önce Huawei Health'i kapat (uygulama değiştiriciden yukarı kaydır). İlk eşleşmede saatin ekranında onay çıkabilir. Huawei Health ile kurulan saat o Huawei hesabına bağlı kalabilir: saat \"Eşleşme başarısız\" derse \"Eşleşmeden sonra kurulum gönder\"i aç, hesap ID'sini gir (cloud.huawei.com'daki userId çerezi, Gadgetbridge'in Huawei eşleşme rehberine bak) ve tekrar eşleş."))
             }
         }
     }
