@@ -251,7 +251,14 @@ struct InstallTab: View {
                         } onCancel: { faceToOverwrite = nil }
                     }
                     .onChange(of: replaceMode) { _, on in if on && !link.watchFacesLoaded { link.loadWatchFacesOnWatch() } }
-                    .task { if replaceMode && !link.watchFacesLoaded { link.loadWatchFacesOnWatch() } }
+                    // Both modes use the list: replace mode lists it, the normal list marks faces already on the watch
+                    .task(id: link.isPaired) {
+                        // Right after pairing the watch info is still being read (busy): wait for it, up to 20 s
+                        for _ in 0..<40 where link.isPaired && !link.watchFacesLoaded {
+                            if link.busy == nil { link.loadWatchFacesOnWatch(); break }
+                            try? await Task.sleep(for: .milliseconds(500))
+                        }
+                    }
             }
             if replaceMode && !filmMode {
                 replaceList
@@ -261,7 +268,7 @@ struct InstallTab: View {
                 FaceRow(name: url.deletingPathExtension().lastPathComponent,
                         cover: WatchFaceCatalog.cover(url),
                         screen: WatchFaceCatalog.screens[url].flatMap { WatchFaceScreen.resolutions[$0] },
-                        compatibility: nil,
+                        compatibility: WatchFaceCompatibility.evaluate(screenCode: WatchFaceCatalog.screens[url] ?? "?", device: link.watchFaceParams),
                         onWatch: isOnWatch(WatchFaceCatalog.titles[url]),
                         disabled: link.busy != nil) {
                     link.installWatchFace(url, title: url.deletingPathExtension().lastPathComponent)
