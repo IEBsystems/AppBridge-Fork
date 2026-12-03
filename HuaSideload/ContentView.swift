@@ -37,8 +37,8 @@ struct ContentView: View {
                         Section {
                             Button(L("Forget pairing", "Eşleşmeyi unut"), role: .destructive) { link.forgetPairing() }
                         } footer: {
-                            Text(L("Use this if the watch was reset or pairing broke. The next pairing starts from the PIN step.",
-                                   "Saat sıfırlandıysa ya da eşleşme bozulduysa kullan. Sonraki eşleşme PIN adımından başlar."))
+                            Text(L("Use this if the watch was reset or pairing broke. It also disconnects; the next pairing starts from the PIN step.",
+                                   "Saat sıfırlandıysa ya da eşleşme bozulduysa kullan. Bağlantıyı da keser; sonraki eşleşme PIN adımından başlar."))
                         }
                     }
                 }

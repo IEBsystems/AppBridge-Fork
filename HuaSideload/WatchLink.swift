@@ -543,6 +543,9 @@ final class WatchLink: NSObject, ObservableObject {
         pairingStage = huaweiChannelReady ? .channelReady : .none
         append(.info, L("Saved pairing removed. The next pairing starts from the PIN step.", "Kayıtlı eşleşme silindi. Tekrar eşleşince PIN adımından başlanacak."))
         objectWillChange.send()
+        // Without the key the open connection is of no use: release the watch (e.g. for Huawei Health) and go back
+        // to the device list instead of leaving a connected, unpaired screen
+        disconnect()
     }
 
     // Events from the watch wake the app in the background; ask iOS for time until the work is done
