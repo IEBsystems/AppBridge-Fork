@@ -51,6 +51,26 @@ final class WatchFaceInstallCheckTests: XCTestCase {
                        .confirmedOnly(confirm))
     }
 
+    // Replace method (#12): the target is listed all along; only its new version counts
+    func testReplaceNeedsTheNewVersion() {
+        let old = WatchFaceService.Installed(name: "2181921569", version: "2.11.1", type: 4)
+        let new = WatchFaceService.Installed(name: "2181921569", version: "2.11.2", type: 5)
+        XCTAssertEqual(WatchFaceInstallCheck.evaluate(uploadName: "2181921569", before: [old], after: [old], confirm: nil,
+                                                      replacedVersion: "2.11.2"), .notFound)
+        let confirm = WatchFaceService.ConfirmReport(name: "2181921569", version: "2.11.2", reportType: 2)
+        XCTAssertEqual(WatchFaceInstallCheck.evaluate(uploadName: "2181921569", before: [old], after: [old], confirm: confirm,
+                                                      replacedVersion: "2.11.2"), .confirmedOnly(confirm))
+        XCTAssertEqual(WatchFaceInstallCheck.evaluate(uploadName: "2181921569", before: [old], after: [new], confirm: confirm,
+                                                      replacedVersion: "2.11.2"), .listed(new, .uploadName))
+    }
+
+    func testOperationSuccessCodes() {
+        XCTAssertTrue(WatchFaceService.operationSucceeded(0))
+        XCTAssertTrue(WatchFaceService.operationSucceeded(nil))
+        XCTAssertTrue(WatchFaceService.operationSucceeded(100000))
+        XCTAssertFalse(WatchFaceService.operationSucceeded(0x222E4))
+    }
+
     func testListDescription() {
         XCTAssertEqual(WatchFaceInstallCheck.describe(nil), "not available")
         XCTAssertEqual(WatchFaceInstallCheck.describe([]), "empty")

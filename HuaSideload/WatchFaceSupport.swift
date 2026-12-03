@@ -92,6 +92,9 @@ enum WatchFaceService {
     }
 
     static let activate: UInt8 = 1
+    // 0x27/0x03 answers report success as 0 (WristMirror ReplacementState; Huawei Health defaults a missing 0x7F to
+    // 0), not the usual 100000
+    static func operationSucceeded(_ code: Int?) -> Bool { code == nil || code == 0 || code == HuaweiPacket.resultSuccess }
     static let delete: UInt8 = 2
     static let nameCommand: UInt8 = 0x06       // WatchfaceNameInfo
 
@@ -237,8 +240,13 @@ enum WatchFaceInstallCheck {
         case notFound
     }
 
+    // replacedVersion: the replace method keeps the face's name, so only that name with the new version counts
     static func evaluate(uploadName: String, before: [WatchFaceService.Installed]?, after: [WatchFaceService.Installed],
-                         confirm: WatchFaceService.ConfirmReport?) -> Outcome {
+                         confirm: WatchFaceService.ConfirmReport?, replacedVersion: String? = nil) -> Outcome {
+        if let replacedVersion {
+            if let face = after.first(where: { $0.name == uploadName && $0.version == replacedVersion }) { return .listed(face, .uploadName) }
+            return confirm.map { .confirmedOnly($0) } ?? .notFound
+        }
         if let face = after.first(where: { $0.name == uploadName }) { return .listed(face, .uploadName) }
         let known = Set((before ?? []).map(\.name))
         if let confirm, !known.contains(confirm.name), let face = after.first(where: { $0.name == confirm.name }) {

@@ -927,6 +927,7 @@ final class WatchLink: NSObject, ObservableObject {
                 // Otherwise the normal path: a random numeric name with a version suffix and the chosen upload method.
                 let name: String
                 let payload: [UInt8]
+                var replacedVersion: String?
                 if let target {
                     guard let newVersion = WatchFaceService.nextVersion(target.version) else {
                         self.setFaceStage(.failed(L("the face on the watch has no numeric version to bump (\(target.version))",
@@ -935,13 +936,14 @@ final class WatchLink: NSObject, ObservableObject {
                         return
                     }
                     name = target.name + "_" + newVersion
+                    replacedVersion = newVersion
                     payload = face.bin
                     self.append(.info, L("Replace method: overwriting \(self.watchFaceTitle(target)) (\(target.name) \(target.version) → \(newVersion)), \(payload.count) bytes",
                                          "Değiştirme yöntemi: \(self.watchFaceTitle(target)) üstüne yazılıyor (\(target.name) \(target.version) → \(newVersion)), \(payload.count) bayt"))
                     let (error, need) = try await session.beginFaceReplacement(name: target.name, version: newVersion)
                     self.append(.info, L("Watch replace answer: result \(error.map(String.init) ?? "none"), need \(need.map(String.init) ?? "none")",
                                          "Saatin değiştirme cevabı: sonuç \(error.map(String.init) ?? "yok"), need \(need.map(String.init) ?? "yok")"))
-                    if let error, error != HuaweiPacket.resultSuccess {
+                    if !WatchFaceService.operationSucceeded(error), let error {
                         self.setFaceStage(.failed(String(format: L("the watch refused the replacement (0x%X)", "saat değiştirmeyi reddetti (0x%X)"), error)))
                         self.append(.error, self.watchFaceStage.label)
                         return
@@ -1001,7 +1003,8 @@ final class WatchLink: NSObject, ObservableObject {
                     listChecks += 1
                     guard let list = try? await session.installedWatchFaces() else { continue }
                     after = list
-                    outcome = WatchFaceInstallCheck.evaluate(uploadName: faceName, before: before, after: list, confirm: confirm)
+                    outcome = WatchFaceInstallCheck.evaluate(uploadName: faceName, before: before, after: list, confirm: confirm,
+                                                             replacedVersion: replacedVersion)
                     if case .listed = outcome { break }
                 }
                 session.stopTrace()
@@ -1056,7 +1059,7 @@ final class WatchLink: NSObject, ObservableObject {
         guard report.reportType == 2 else { return }
         Task {
             let code = try? await session.activateWatchFace(fileName: report.fileName)
-            if let code, code != HuaweiPacket.resultSuccess {
+            if !WatchFaceService.operationSucceeded(code), let code {
                 append(.error, String(format: L("The watch did not make the face active (0x%X)", "Saat kadranı etkinleştirmedi (0x%X)"), code))
             }
         }
@@ -1342,7 +1345,8 @@ final class WatchLink: NSObject, ObservableObject {
             append(.info, L("Body: ", "Gövde: ") + Array(packet.body.prefix(100)).hex)
         }
 
-        if let code = packet.resultCode, code != HuaweiPacket.resultSuccess {
+        if let code = packet.resultCode, code != HuaweiPacket.resultSuccess,
+           !(packet.serviceId == WatchFaceService.serviceId && packet.commandId == WatchFaceService.operationCommand && code == 0) {
             append(.error, String(format: L("The watch returned error code 0x%X (%d)", "Saat hata kodu döndü: 0x%X (%d)"), code, code))
         }
 
