@@ -13,6 +13,7 @@ struct ContentView: View {
     @AppStorage(HuaweiSession.diagnosticsKey) private var pairingDiagnostics = false
     // Kept in the Keychain (CredentialStore), not in UserDefaults
     @State private var huaweiAccountId = CredentialStore.shared.string(CredentialStore.huaweiAccountKey) ?? ""
+    @State private var signingInForAccount = false
     @AppStorage(WatchLink.pairingSetupKey) private var sendsPairingSetup = false
     @State private var confirmingFirstPairing = false
     @AppStorage(PairingMethod.watchMACKey) private var watchMAC = ""
@@ -277,6 +278,19 @@ struct ContentView: View {
                             .onChange(of: huaweiAccountId) { _, value in
                                 CredentialStore.shared.set(value.trimmingCharacters(in: .whitespacesAndNewlines), for: CredentialStore.huaweiAccountKey)
                             }
+                        Button {
+                            signingInForAccount = true
+                        } label: {
+                            Label(huaweiAccountId.isEmpty ? L("Get it by signing in to Huawei…", "Huawei'ye giriş yapıp al…")
+                                                          : L("Account ID saved · get it again…", "Hesap ID'si kayıtlı · yeniden al…"),
+                                  systemImage: "person.badge.key")
+                        }
+                        .sheet(isPresented: $signingInForAccount) {
+                            AccountIDLoginView { id in
+                                huaweiAccountId = id
+                                signingInForAccount = false
+                            } onCancel: { signingInForAccount = false }
+                        }
                     }
                 }
             } else if !filmMode {
@@ -291,8 +305,8 @@ struct ContentView: View {
                 Text(L("To go back to Huawei Health: tap Disconnect, then open Huawei Health. Disconnecting keeps the watch's data, its Huawei Health pairing and HuaSideload's saved key; it is not Forget pairing and not a reset.",
                        "Huawei Health'e dönmek için: Bağlantıyı kes'e dokun, sonra Huawei Health'i aç. Bağlantıyı kesmek saatin verilerini, Huawei Health eşleşmesini ve HuaSideload'un kayıtlı anahtarını korur; eşleşmeyi unutmak ya da sıfırlamak değildir."))
             } else if !link.isPaired && !link.hasSavedPairing && !filmMode {
-                Text(L("Close Huawei Health before pairing (swipe it up in the app switcher). The watch may ask for confirmation the first time. A watch set up with Huawei Health may still be tied to that Huawei account: if it reports \"Pairing failed\", turn on \"Send setup after pairing\", enter the account ID (the userId cookie on cloud.huawei.com, see Gadgetbridge's Huawei pairing guide) and pair again.",
-                       "Eşleşmeden önce Huawei Health'i kapat (uygulama değiştiriciden yukarı kaydır). İlk eşleşmede saatin ekranında onay çıkabilir. Huawei Health ile kurulan saat o Huawei hesabına bağlı kalabilir: saat \"Eşleşme başarısız\" derse \"Eşleşmeden sonra kurulum gönder\"i aç, hesap ID'sini gir (cloud.huawei.com'daki userId çerezi, Gadgetbridge'in Huawei eşleşme rehberine bak) ve tekrar eşleş."))
+                Text(L("Close Huawei Health before pairing (swipe it up in the app switcher). The watch may ask for confirmation the first time. A watch set up with Huawei Health may still be tied to that Huawei account: if it reports \"Pairing failed\", turn on \"Send setup after pairing\", tap \"Get it by signing in to Huawei\" (or type the account ID) and pair again.",
+                       "Eşleşmeden önce Huawei Health'i kapat (uygulama değiştiriciden yukarı kaydır). İlk eşleşmede saatin ekranında onay çıkabilir. Huawei Health ile kurulan saat o Huawei hesabına bağlı kalabilir: saat \"Eşleşme başarısız\" derse \"Eşleşmeden sonra kurulum gönder\"i aç, \"Huawei'ye giriş yapıp al\"a dokun (ya da hesap ID'sini yaz) ve tekrar eşleş."))
             }
         }
     }

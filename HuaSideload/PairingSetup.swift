@@ -125,3 +125,30 @@ enum PairingSetup {
         return digits
     }
 }
+
+// Reads the Huawei account ID after the user signs in to Huawei's own site, so nobody has to dig it out of cookies by
+// hand. Gadgetbridge's guide uses the userId cookie on cloud.huawei.com; WristMirror reads the uid cookie on
+// vmall.com. Only that one numeric value is read; the web view keeps nothing (non-persistent store) and the
+// password never reaches the app.
+enum AccountIDCookie {
+    static let startURL = URL(string: "https://cloud.huawei.com/")!
+
+    static func isValid(_ value: String) -> Bool {
+        (1...19).contains(value.count) && value.allSatisfy(\.isASCII) && value.allSatisfy(\.isNumber) && value.contains { $0 != "0" }
+    }
+
+    // userId on huawei.com or uid on vmall.com; nil when missing or when two cookies disagree
+    static func accountID(in cookies: [(name: String, domain: String, value: String)]) -> String? {
+        var found: String?
+        for cookie in cookies {
+            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let onHuawei = domain == "huawei.com" || domain.hasSuffix(".huawei.com")
+            let onVmall = domain == "vmall.com" || domain.hasSuffix(".vmall.com")
+            guard (cookie.name == "userId" && onHuawei) || (cookie.name == "uid" && onVmall) else { continue }
+            guard isValid(cookie.value) else { continue }
+            if let found, found != cookie.value { return nil }
+            found = cookie.value
+        }
+        return found
+    }
+}
