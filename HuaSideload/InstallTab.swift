@@ -10,7 +10,7 @@ struct InstallTab: View {
     // Apps a feature hides while filming (WatchFeature.filmModeHiddenApps)
     let hiddenApps: Set<String>
 
-    @AppStorage(WatchFaceUploadMethod.storageKey) private var faceUploadMethod = WatchFaceUploadMethod.bin.rawValue
+    @AppStorage(WatchFaceUploadMethod.storageKey) private var faceUploadMethod = WatchFaceUploadMethod.auto.rawValue
     @State private var pickingApp = false
     @State private var pickingFace = false
     @State private var photoItem: PhotosPickerItem?
@@ -18,7 +18,7 @@ struct InstallTab: View {
     @State private var appToRemove: WatchApps.Installed?
     @State private var removingByName = false
     @State private var packageToRemove = ""
-    @AppStorage("HuaSideloadFaceReplaceMode") private var replaceMode = false
+    @AppStorage(WatchLink.replaceModeKey) private var replaceMode = false
     @State private var faceToOverwrite: WatchFaceService.Installed?
 
     private static let developerGuide = URL(string: "https://github.com/burak4arslan/huawei-watch-sideload-ios/blob/main/docs/DEVELOPMENT.md#3-things-to-know-when-writing-watch-apps")!
@@ -238,7 +238,8 @@ struct InstallTab: View {
                            progress: isTransferring ? link.watchAppProgress : nil)
             }
             if !filmMode {
-                InstallModeCards(replaceMode: $replaceMode, disabled: link.busy != nil)
+                InstallModeCards(replaceMode: $replaceMode, recommendReplace: link.deviceName == nil ? nil : link.prefersReplace,
+                                 disabled: link.busy != nil)
                     .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
                     // On this one row, not on the Section: a Section hands its modifiers to every row, so the sheet
                     // lived on the face rows and closed itself when the watch list refreshed (first open after launch)
@@ -294,7 +295,7 @@ struct InstallTab: View {
                     UploadMethodPicker(selection: $faceUploadMethod)
                 } label: {
                     LabeledContent(L("Upload method", "Yükleme yöntemi"),
-                                   value: (WatchFaceUploadMethod(rawValue: faceUploadMethod) ?? .bin).shortTitle)
+                                   value: (WatchFaceUploadMethod(rawValue: faceUploadMethod) ?? .auto).shortTitle)
                 }
                 .disabled(link.busy != nil)
             }
@@ -624,8 +625,8 @@ private struct UploadMethodPicker: View {
                     }
                 }
             } footer: {
-                Text(L("A works on most watches. Try another one only if a face transfers but never shows up on the watch; full HarmonyOS watches may want the whole package (C or D).",
-                       "A çoğu saatte çalışır. Başkasını sadece kadran aktarıldığı hâlde saatte hiç görünmüyorsa dene; tam HarmonyOS saatler bütün paketi isteyebilir (C ya da D)."))
+                Text(L("Automatic sends the whole package (C) to WATCH series watches (WATCH 4/5, Ultimate) and watchface.bin (A) to the others. Pick one by hand only if a face transfers but never shows up on the watch.",
+                       "Otomatik, WATCH serisine (WATCH 4/5, Ultimate) bütün paketi (C), diğerlerine watchface.bin'i (A) gönderir. Elle seçmeyi sadece kadran aktarıldığı hâlde saatte hiç görünmüyorsa dene."))
             }
         }
         .navigationTitle(L("Upload method", "Yükleme yöntemi"))
@@ -638,7 +639,7 @@ extension WatchApps.Installed {
 }
 
 extension WatchFaceUploadMethod {
-    var shortTitle: String { shortLabel + (self == .bin ? L(" (standard)", " (standart)") : "") }
+    var shortTitle: String { shortLabel }
 }
 
 extension WatchFaceCatalog {
@@ -708,6 +709,7 @@ enum WatchAppIcons {
 // How a tapped face goes to the watch: added as a new face, or written over a store face already on it (6.1 watches)
 private struct InstallModeCards: View {
     @Binding var replaceMode: Bool
+    let recommendReplace: Bool?     // nil until the watch's firmware is known
     let disabled: Bool
 
     var body: some View {
@@ -715,10 +717,10 @@ private struct InstallModeCards: View {
             HStack(spacing: 10) {
                 card(selected: !replaceMode, icon: "plus.circle.fill", color: .blue,
                      title: L("Add as new", "Yeni kadran"),
-                     subtitle: L("Most watches", "Çoğu saat")) { replaceMode = false }
+                     subtitle: recommendReplace == false ? L("Suits this watch", "Bu saate uygun") : L("Most watches", "Çoğu saat")) { replaceMode = false }
                 card(selected: replaceMode, icon: "arrow.triangle.2.circlepath.circle.fill", color: .orange,
                      title: L("Write over one", "Yerine yaz"),
-                     subtitle: L("HarmonyOS 6.1 and newer", "HarmonyOS 6.1 ve yenisi")) { replaceMode = true }
+                     subtitle: recommendReplace == true ? L("Suits this watch", "Bu saate uygun") : L("HarmonyOS 6.1 and newer", "HarmonyOS 6.1 ve yenisi")) { replaceMode = true }
             }
             .fixedSize(horizontal: false, vertical: true)
             Text(replaceMode

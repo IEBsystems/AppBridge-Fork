@@ -51,6 +51,12 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var busy: String?
     @Published private(set) var battery: Int?
     @Published private(set) var watchInfo: [String] = []
+    // From the device info: picks the watch face install mode and upload method (WatchFaceAdvice)
+    @Published private(set) var deviceName: String?
+    @Published private(set) var firmware: String?
+    var prefersReplace: Bool { WatchFaceAdvice.prefersReplace(deviceName: deviceName, firmware: firmware) }
+    static let replaceModeKey = "HuaSideloadFaceReplaceMode"
+    private static let replaceModeWatchKey = "HuaSideloadFaceModeWatch"
     @Published private(set) var log: [LogEntry] = []
     @Published private(set) var watchAppProgress: Double?
     @Published private(set) var installedApps: [WatchApps.Installed] = []
@@ -387,6 +393,8 @@ final class WatchLink: NSObject, ObservableObject {
         connectedName = nil
         battery = nil
         watchInfo = []
+        deviceName = nil
+        firmware = nil
         installedApps = []
         installedAppsLoaded = false
         installedAppsRequested = false
@@ -955,8 +963,8 @@ final class WatchLink: NSObject, ObservableObject {
                         return
                     }
                 } else {
-                let method = WatchFaceUploadMethod.current
-                name = method.uploadName(number: Int.random(in: 0..<1_000_000_000), faceVersion: face.version)
+                let method = WatchFaceUploadMethod.current.resolved(deviceName: self.deviceName)
+                name = method.uploadName(number: WatchFaceUploadMethod.freeNumber(avoiding: before), faceVersion: face.version)
                 payload = method.payload(bin: face.bin, package: face.package)
                 let engine = self.watchFaceParams.map { L(", watch engine \($0.maxVersion.isEmpty ? "?" : $0.maxVersion)", ", saat motoru \($0.maxVersion.isEmpty ? "?" : $0.maxVersion)") } ?? ""
                 self.append(.info, L("Upload method \(method.label): \(payload.count) bytes as \(name) (face version \(face.version)\(engine), watchface.bin \(face.binWasZipped ? "inside a zip" : "is the file itself"))",
@@ -1109,6 +1117,19 @@ final class WatchLink: NSObject, ObservableObject {
         }
         watchInfo = info
         info.forEach { append(.info, $0) }
+        func field(_ prefix: String) -> String? { info.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) } }
+        deviceName = field(ProductInfo.namePrefix)
+        firmware = field(ProductInfo.firmwarePrefix)
+        // A watch seen for the first time starts in the install mode that suits it; after that the user's choice stays
+        let defaults = UserDefaults.standard
+        if let deviceName, defaults.string(forKey: Self.replaceModeWatchKey) != deviceName {
+            defaults.set(deviceName, forKey: Self.replaceModeWatchKey)
+            defaults.set(prefersReplace, forKey: Self.replaceModeKey)
+            if prefersReplace {
+                append(.info, L("Firmware \(firmware ?? "?"): new faces are refused from 6.0.0.32 on, so watch faces start in \"Write over one\"",
+                                "Yazılım \(firmware ?? "?"): 6.0.0.32 ve sonrası yeni kadranı reddediyor, kadranlar \"Yerine yaz\" ile başlıyor"))
+            }
+        }
 
         let services = try await session.supportedServices()
         append(.info, L("Services supported by the watch: ", "Saatin desteklediği servisler: ") + services.map { String(format: "%02X", $0) }.joined(separator: " "))

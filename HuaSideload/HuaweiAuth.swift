@@ -370,6 +370,8 @@ enum ProductInfo {
     }
 
     static var serialPrefix: String { L("Serial number: ", "Seri no: ") }
+    static var namePrefix: String { L("Device name: ", "Cihaz adı: ") }
+    static var firmwarePrefix: String { L("Firmware: ", "Yazılım sürümü: ") }
 
     static func describe(_ tlv: HuaweiTLV) -> [String] {
         func text(_ tag: UInt8) -> String? {
@@ -378,8 +380,8 @@ enum ProductInfo {
         }
         var lines: [String] = []
         if let s = text(0x0A) { lines.append("Model: \(s)") }
-        if let s = text(0x11) { lines.append(L("Device name: ", "Cihaz adı: ") + s) }
-        if let s = text(0x07) { lines.append(L("Firmware: ", "Yazılım sürümü: ") + s) }
+        if let s = text(0x11) { lines.append(namePrefix + s) }
+        if let s = text(0x07) { lines.append(firmwarePrefix + s) }
         if let s = text(0x03) { lines.append(L("Hardware: ", "Donanım sürümü: ") + s) }
         if let s = text(0x09) { lines.append(serialPrefix + s) }
         return lines

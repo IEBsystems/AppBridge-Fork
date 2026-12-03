@@ -296,6 +296,7 @@ enum UploadTrace {
 // unchanged. Gadgetbridge always names the file "<random>_1.0.0"; the face's own <version> is the other choice.
 // Nothing tells the phone which one a watch wants, so it is a setting to try.
 enum WatchFaceUploadMethod: String, CaseIterable, Identifiable {
+    case auto                   // by watch: the whole package on WATCH series, watchface.bin elsewhere (WatchFaceAdvice)
     case bin                    // watchface.bin, "<random>_1.0.0" (Gadgetbridge, LiteOS watches)
     case binFaceVersion         // watchface.bin, "<random>_<face version>"
     case package                // com.huawei.watchface unchanged, "<random>_1.0.0" (full HarmonyOS watches)
@@ -303,7 +304,13 @@ enum WatchFaceUploadMethod: String, CaseIterable, Identifiable {
 
     static let storageKey = "HuaSideloadFaceUploadMethod"
     static var current: WatchFaceUploadMethod {
-        UserDefaults.standard.string(forKey: storageKey).flatMap(WatchFaceUploadMethod.init(rawValue:)) ?? .bin
+        UserDefaults.standard.string(forKey: storageKey).flatMap(WatchFaceUploadMethod.init(rawValue:)) ?? .auto
+    }
+
+    // Auto picks a fixed method for the connected watch
+    func resolved(deviceName: String?) -> WatchFaceUploadMethod {
+        guard self == .auto else { return self }
+        return deviceName.map(WatchFaceAdvice.isWatchSeries) == true ? .package : .bin
     }
 
     var id: String { rawValue }
@@ -312,25 +319,60 @@ enum WatchFaceUploadMethod: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .bin: return L("A: watchface.bin, version 1.0.0 (standard)", "A: watchface.bin, sürüm 1.0.0 (standart)")
+        case .auto: return L("Automatic (recommended)", "Otomatik (önerilen)")
+        case .bin: return L("A: watchface.bin, version 1.0.0", "A: watchface.bin, sürüm 1.0.0")
         case .binFaceVersion: return L("B: watchface.bin, the face's version", "B: watchface.bin, kadranın sürümü")
         case .package: return L("C: whole com.huawei.watchface, version 1.0.0", "C: tüm com.huawei.watchface, sürüm 1.0.0")
         case .packageFaceVersion: return L("D: whole com.huawei.watchface, the face's version", "D: tüm com.huawei.watchface, kadranın sürümü")
         }
     }
 
-    var shortLabel: String { String(label.prefix(1)) }
+    var shortLabel: String { self == .auto ? L("Automatic", "Otomatik") : String(label.prefix(1)) }
 
     // The bytes to upload. Without a zipped watchface.bin both are the same file.
     func payload(bin: [UInt8], package: [UInt8]) -> [UInt8] {
         sendsPackage ? package : bin
     }
 
-    // "<9 digits>_<version>"; the version must be digits and dots (it is split off at the first "_"), else 1.0.0
+    // "2<8 digits>_<version>": WristMirror keeps local faces in 200000000–299999999, clear of the IDs Huawei Health
+    // uses for (member) store faces. The version must be digits and dots (it is split off at the first "_"), else 1.0.0
     func uploadName(number: Int, faceVersion: String) -> String {
         let digitsAndDots = !faceVersion.isEmpty && faceVersion.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
             && faceVersion.first != "." && faceVersion.last != "."
         let version = usesFaceVersion && digitsAndDots ? faceVersion : "1.0.0"
-        return String(format: "%09d_", number % 1_000_000_000) + version
+        return String(format: "2%08d_", number % 100_000_000) + version
+    }
+
+    // A number for uploadName that no face on the watch already uses
+    static func freeNumber(avoiding faces: [WatchFaceService.Installed]?) -> Int {
+        let taken = Set((faces ?? []).map(\.name))
+        var number = Int.random(in: 0..<100_000_000)
+        while taken.contains(String(format: "2%08d", number)) { number = Int.random(in: 0..<100_000_000) }
+        return number
+    }
+}
+
+// Which way a face goes on, from WristMirror's notes (README, PayloadKinds): GT, FIT and similar watches stop
+// accepting new faces from firmware 6.0.0.32 on, so only writing over a store face works there; WATCH series watches
+// (WATCH 4/5, Ultimate) in full mode take the whole com.huawei.watchface package and can't be written over.
+enum WatchFaceAdvice {
+    static let replaceFromFirmware = [6, 0, 0, 32]
+
+    // "HUAWEI WATCH 5-1A2", "HUAWEI WATCH Ultimate", but not WATCH GT / FIT / D / Kids
+    static func isWatchSeries(_ deviceName: String) -> Bool {
+        deviceName.range(of: "\\bWATCH\\s+(\\d|ULTIMATE)", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    // "6.1.0.117(C00E110R1P2)" → [6, 1, 0, 117]
+    static func firmwareNumbers(_ firmware: String) -> [Int] {
+        let head = firmware.prefix { $0.isNumber || $0 == "." }
+        return head.split(separator: ".").compactMap { Int($0) }
+    }
+
+    static func prefersReplace(deviceName: String?, firmware: String?) -> Bool {
+        guard let firmware, let deviceName, !isWatchSeries(deviceName) else { return false }
+        let numbers = firmwareNumbers(firmware)
+        guard !numbers.isEmpty else { return false }
+        return numbers.lexicographicallyPrecedes(replaceFromFirmware) == false
     }
 }
